@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Attandance Pro - Shivtrix Enterprises</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/logo-64.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <meta name="theme-color" content="#070b14" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script type="module" src="./client.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icons/logo-64.png" alt="Logo" class="brand-logo" />
+      <div class="brand-text">
+        <h1 id="cTitle">Attandance Pro</h1>
+        <div class="sub" id="cSub">Shivtrix Enterprises</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="netPill" class="pill green">ONLINE</span>
+    </div>
+  </header>
+
+  <main class="wrap-sm">
+    <section id="authCard" class="card">
+      <div style="text-align:center; margin-bottom:12px;">
+        <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:62px; height:62px; border-radius:15px;" />
+        <h2 style="margin-top:8px;">Staff Sign-In</h2>
+        <p class="muted" style="margin-bottom:0;">Enter Company ID &amp; Staff ID to start shift</p>
+      </div>
+      <label class="lbl" for="cCid">Company ID</label>
+      <input type="text" id="cCid" placeholder="CMP-KENDA-01" />
+      <label class="lbl" for="cSid">Staff ID</label>
+      <input type="text" id="cSid" placeholder="EMP-101" />
+      <button id="cLoginBtn" class="btn orange" type="button">Go Online</button>
+      <div id="cAuthMsg" class="alert error hidden"></div>
+    </section>
+
+    <section id="staffBar" class="card hidden" style="padding:11px 14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <strong id="pName" style="font-size:0.9rem;">Staff</strong>
+          <div class="small muted" id="pMeta">IST: --:--:--</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span id="qPill" class="pill blue">Q: 0</span>
+          <button id="cExitBtn" class="btn-sm danger" type="button">Exit</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="scanCard" class="card hidden">
+      <div class="action-pills">
+        <button class="act-btn active" data-p="CHECK_IN" type="button">&#128994; SHIFT IN</button>
+        <button class="act-btn" data-p="PATROL" type="button">&#128309; PATROL</button>
+        <button class="act-btn" data-p="CHECK_OUT" type="button">&#128308; SHIFT OUT</button>
+      </div>
+      <div id="qrBox" class="qr-box"></div>
+      <button id="startQrBtn" class="btn primary" type="button">Scan Gate QR</button>
+      <button id="stopQrBtn" class="btn ghost hidden" type="button">Stop Camera</button>
+      <div id="qrMsg" class="alert info hidden"></div>
+
+      <div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--border);">
+        <label style="display:flex; align-items:center; gap:7px; font-size:0.74rem; color:var(--muted); cursor:pointer;">
+          <input type="checkbox" id="demoChk" style="width:auto; margin:0;" />
+          <span>Desk Test Mode</span>
+        </label>
+        <div id="demoBox" class="hidden" style="margin-top:8px;">
+          <select id="demoSel"></select>
+          <button id="demoGoBtn" class="btn ghost" type="button">Simulate Scan</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="gpsCard" class="card hidden">
+      <h2>GPS Geofence Check</h2>
+      <p class="muted">Within <strong id="radLbl">40</strong>m of <strong id="cpLbl">--</strong></p>
+      <div class="g2" style="margin-bottom:8px;">
+        <div class="kpi" style="text-align:center;"><div class="k-lbl">Distance</div><div class="k-val blue" id="dVal">--</div></div>
+        <div class="kpi" style="text-align:center;"><div class="k-lbl">Accuracy</div><div class="k-val" id="aVal">--</div></div>
+      </div>
+      <div id="gpsMsg" class="alert info">Acquiring GPS...</div>
+      <button id="retryGpsBtn" class="btn ghost hidden" type="button">Retry GPS</button>
+      <button id="backQrBtn" class="btn ghost" type="button">Back</button>
+    </section>
+
+    <section id="blinkCard" class="card hidden">
+      <h2>Blink Twice to Verify</h2>
+      <div class="cam-box">
+        <video id="sVid" autoplay playsinline muted></video>
+        <canvas id="sCan" class="hidden"></canvas>
+      </div>
+      <div id="bMsg" class="alert warn">Starting camera...</div>
+      <button id="flashBtn" class="btn ghost" type="button">Toggle Night Flash</button>
+      <button id="fbBtn" class="btn orange hidden" type="button">Low-Light Manual Capture</button>
+      <button id="cancelBlinkBtn" class="btn ghost" type="button">Cancel</button>
+    </section>
+
+    <section id="doneCard" class="card hidden">
+      <h2>Punch Logged</h2>
+      <div id="doneSummary" class="alert info" style="background:var(--bg); color:#fff;"></div>
+      <div id="syncMsg" class="alert info">Syncing...</div>
+      <button id="syncBtn" class="btn green" type="button">Sync Now</button>
+      <button id="nextBtn" class="btn primary" type="button">Scan Next</button>
+    </section>
+
+    <section id="histCard" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <h3 style="margin-bottom:0;">Recent Punches</h3>
+        <button id="refHistBtn" class="btn-sm" type="button">Refresh</button>
+      </div>
+      <div id="histList" class="small muted">No punches yet.</div>
+    </section>
+  </main>
+</body>
+</html>

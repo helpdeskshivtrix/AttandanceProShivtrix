@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Super Admin — Attandance Pro - Shivtrix Enterprises</title>
+  <link rel="icon" type="image/png" href="./icons/logo-64.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="module" src="./superadmin.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="./index.html" class="brand">
+      <img src="./icons/logo-64.png" alt="Logo" class="brand-logo" />
+      <div class="brand-text">
+        <h1>Attandance Pro</h1>
+        <div class="sub">Shivtrix Super Admin</div>
+      </div>
+    </a>
+    <div class="top-right">
+      <a href="./index.html" class="btn-sm">Home</a>
+      <button id="saLogoutBtn" class="btn-sm danger hidden" type="button">Lock</button>
+    </div>
+  </header>
+
+  <main class="wrap-lg">
+    <section id="saLoginCard" class="card" style="max-width:420px; margin:24px auto; width:100%;">
+      <h2>Super Admin Unlock</h2>
+      <p class="muted">Enter your private <code>SUPER_ADMIN_KEY</code> (default: <code>SHIVTRIX2026</code>).</p>
+      <label class="lbl" for="saKeyInput">Secret Key</label>
+      <input type="password" id="saKeyInput" placeholder="SHIVTRIX2026" />
+      <button id="saLoginBtn" class="btn orange" type="button">Unlock Console</button>
+      <div id="saLoginErr" class="alert error hidden"></div>
+    </section>
+
+    <div id="saDashboard" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+      <section class="card">
+        <h3>Onboard Buyer Business (Link Buyer's Google Sheet)</h3>
+        <div class="g3">
+          <div><label class="lbl" for="tCompanyId">Unique Company ID</label><input type="text" id="tCompanyId" placeholder="CMP-KENDA-01" /></div>
+          <div><label class="lbl" for="tCompanyName">Business Name</label><input type="text" id="tCompanyName" placeholder="Kenda Logistics Pvt Ltd" /></div>
+          <div><label class="lbl" for="tAdminName">Buyer / Admin Name</label><input type="text" id="tAdminName" placeholder="Rajesh Verma" /></div>
+          <div><label class="lbl" for="tAdminPin">Buyer Admin PIN</label><input type="text" id="tAdminPin" value="1234" /></div>
+          <div><label class="lbl" for="tMaxStaff">Staff Limit</label><input type="number" id="tMaxStaff" value="50" /></div>
+          <div><label class="lbl" for="tGeofenceM">Geofence (m)</label><input type="number" id="tGeofenceM" value="40" /></div>
+        </div>
+        <div class="g2">
+          <div><label class="lbl" for="tBuyerSheet">Buyer's Google Sheet URL or ID (Shared as Editor)</label><input type="text" id="tBuyerSheet" placeholder="https://docs.google.com/spreadsheets/d/..." /></div>
+          <div><label class="lbl" for="tPlanNotes">Plan / AMC Notes</label><input type="text" id="tPlanNotes" placeholder="Annual AMC - Paid" /></div>
+        </div>
+        <button id="saSaveTenantBtn" class="btn green" type="button">+ Create / Update Business &amp; Initialize Sheet</button>
+        <div id="saActionMsg" class="alert info hidden"></div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin-bottom:0;">Active B2B Companies</h3>
+          <button id="saRefreshBtn" class="btn-sm primary" type="button">Refresh</button>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>Company ID</th><th>Business &amp; Buyer</th><th>PIN</th><th>Status</th><th>Limits</th><th>Handover Links</th></tr>
+            </thead>
+            <tbody id="tenantsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Business Admin — Attandance Pro - Shivtrix Enterprises</title>
+  <link rel="icon" type="image/png" href="./icons/logo-64.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
+  <script type="module" src="./admin.js"></script>
+</head>
+<body>
+  <header class="topbar no-print">
+    <a href="./index.html" class="brand">
+      <img src="./icons/logo-64.png" alt="Logo" class="brand-logo" />
+      <div class="brand-text">
+        <h1 id="admTitle">Attandance Pro</h1>
+        <div class="sub" id="admSub">Business Admin</div>
+      </div>
+    </a>
+    <div class="top-right">
+      <a id="sheetBtn" href="#" target="_blank" rel="noopener" class="btn-sm green hidden">Sheet &#8599;</a>
+      <button id="refreshBtn" class="btn-sm primary hidden" type="button">Refresh</button>
+      <button id="logoutBtn" class="btn-sm danger hidden" type="button">Exit</button>
+    </div>
+  </header>
+
+  <main class="wrap-lg">
+    <section id="loginCard" class="card no-print" style="max-width:420px; margin:24px auto; width:100%;">
+      <h2>Business Admin Sign-In</h2>
+      <p class="muted">Enter your unique <strong>Company ID</strong> and <strong>Admin PIN</strong>.</p>
+      <label class="lbl" for="inCid">Company ID</label>
+      <input type="text" id="inCid" placeholder="CMP-KENDA-01" />
+      <label class="lbl" for="inPin">Admin PIN</label>
+      <input type="password" id="inPin" placeholder="Enter PIN" />
+      <button id="loginBtn" class="btn primary" type="button">Open Live Dashboard</button>
+      <div id="loginErr" class="alert error hidden"></div>
+    </section>
+
+    <div id="dashWrap" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+      <!-- 5 EXECUTIVE KPI TILES -->
+      <div class="g5 no-print">
+        <div class="kpi">
+          <div class="k-lbl">On-Duty Now</div>
+          <div class="k-val green" id="kOnDuty">0</div>
+          <div class="k-sub" id="kPresentSub">0 / 0 present</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Attendance Rate</div>
+          <div class="k-val blue" id="kAttRate">0%</div>
+          <div class="k-sub" id="kAbsSub">0% absent today</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Today's Punches</div>
+          <div class="k-val" id="kPunches">0</div>
+          <div class="k-sub" id="kSitesSub">0 checkpoints</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Liveness Proof</div>
+          <div class="k-val orange" id="kLiveRate">100%</div>
+          <div class="k-sub">AI blink verified</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Audit Alerts</div>
+          <div class="k-val red" id="kAlerts">0</div>
+          <div class="k-sub">Low-light / tamper</div>
+        </div>
+      </div>
+
+      <div class="tabs no-print">
+        <button class="tab active" data-tab="tAnalytics" type="button">Analytics &amp; Payroll</button>
+        <button class="tab" data-tab="tLive" type="button">Live Feed</button>
+        <button class="tab" data-tab="tStaff" type="button">Staff IDs</button>
+        <button class="tab" data-tab="tSites" type="button">Sites &amp; QR Print</button>
+      </div>
+
+      <!-- TAB 1: WORKFORCE ANALYTICS & PAYROLL -->
+      <section id="tAnalytics" class="no-print" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="g2">
+          <div class="card">
+            <h3>7-Day Attendance &amp; Patrol Trend</h3>
+            <div id="trendChart" class="bar-chart"></div>
+          </div>
+          <div class="card">
+            <h3>Checkpoint Coverage &amp; Utilization</h3>
+            <div id="coverageBars"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <h3 style="margin-bottom:0;">Staff Attendance, Hours &amp; Compliance Summary</h3>
+            <button id="exportPayrollBtn" class="btn-sm green" type="button">Export Payroll CSV</button>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr><th>Staff ID</th><th>Name &amp; Role</th><th>Live Status</th><th>Days Present</th><th>Hours Worked</th><th>Patrols</th><th>Compliance</th></tr>
+              </thead>
+              <tbody id="payrollBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LIVE FEED -->
+      <section id="tLive" class="card hidden no-print">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <div>
+            <h3 style="margin-bottom:2px;">Live Attendance Stream</h3>
+            <div class="small muted" id="syncTimeLbl">--</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="logSearch" placeholder="Search staff, gate..." style="width:190px; margin-bottom:0;" />
+            <button id="exportLogsBtn" class="btn-sm green" type="button">Export Logs CSV</button>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>IST Time</th><th>Staff</th><th>Action</th><th>Checkpoint</th><th>Audit</th><th>Proof</th></tr>
+            </thead>
+            <tbody id="logsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: STAFF DIRECTORY -->
+      <section id="tStaff" class="card hidden no-print">
+        <h3>Register Staff Member</h3>
+        <div class="g3">
+          <div><label class="lbl" for="sId">Staff ID</label><input type="text" id="sId" placeholder="EMP-102" /></div>
+          <div><label class="lbl" for="sName">Full Name</label><input type="text" id="sName" placeholder="Amit Kumar" /></div>
+          <div><label class="lbl" for="sRole">Role</label><input type="text" id="sRole" placeholder="Security Guard" /></div>
+          <div><label class="lbl" for="sPhone">Phone</label><input type="text" id="sPhone" placeholder="+91 98..." /></div>
+          <div><label class="lbl" for="sEmail">Email</label><input type="email" id="sEmail" placeholder="staff@gmail.com" /></div>
+          <div style="display:flex; align-items:flex-end;"><button id="saveStaffBtn" class="btn primary" style="margin-bottom:10px;" type="button">+ Save Staff</button></div>
+        </div>
+        <div id="staffMsg" class="alert info hidden"></div>
+        <div class="tbl-wrap" style="margin-top:12px;">
+          <table>
+            <thead><tr><th>Staff ID</th><th>Name &amp; Role</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="staffBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4: SITES & QR PRINT -->
+      <section id="tSites" class="card hidden">
+        <div class="no-print">
+          <h3>Add Site Checkpoint</h3>
+          <div class="g3">
+            <div><label class="lbl" for="cpId">Checkpoint ID</label><input type="text" id="cpId" placeholder="GATE_01" /></div>
+            <div><label class="lbl" for="cpName">Site Name</label><input type="text" id="cpName" placeholder="Main Gate" /></div>
+            <div><label class="lbl" for="cpRad">Radius (m)</label><input type="number" id="cpRad" value="40" /></div>
+            <div><label class="lbl" for="cpLat">Latitude</label><input type="number" step="any" id="cpLat" placeholder="23.688900" /></div>
+            <div><label class="lbl" for="cpLng">Longitude</label><input type="number" step="any" id="cpLng" placeholder="86.966100" /></div>
+            <div style="display:flex; gap:6px; align-items:flex-end; margin-bottom:10px;">
+              <button id="gpsCapBtn" class="btn ghost" type="button">&#128205; GPS</button>
+              <button id="saveCpBtn" class="btn primary" type="button">+ Save</button>
+            </div>
+          </div>
+          <div id="cpMsg" class="alert info hidden"></div>
+          <div class="tbl-wrap" style="margin-top:12px;">
+            <table>
+              <thead><tr><th>ID</th><th>Site Name</th><th>Coords</th><th>Radius</th><th>Action</th></tr></thead>
+              <tbody id="cpBody"></tbody>
+            </table>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px;">
+            <h3 style="margin-bottom:0;">A4 Monochrome QR Stickers</h3>
+            <button id="printQrBtn" class="btn-sm orange" type="button">Print A4 Sheet</button>
+          </div>
+        </div>
+        <div id="qrGrid" class="qr-grid print-area"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

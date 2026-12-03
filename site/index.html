@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Attandance Pro - Shivtrix Enterprises</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/logo-64.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <meta name="theme-color" content="#070b14" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="./index.html" class="brand">
+      <img src="./icons/logo-64.png" alt="Attandance Pro Logo" class="brand-logo" />
+      <div class="brand-text">
+        <h1>Attandance Pro</h1>
+        <div class="sub">Shivtrix Enterprises</div>
+      </div>
+    </a>
+    <div class="top-right">
+      <span id="srvPill" class="pill amber">Checking...</span>
+    </div>
+  </header>
+
+  <main class="wrap-lg">
+    <section class="card" style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+      <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:68px; height:68px; border-radius:16px; box-shadow:0 0 20px rgba(56,189,248,0.28);" />
+      <div style="flex:1; min-width:220px;">
+        <h2 style="font-size:1.2rem;">Attandance Pro — Shivtrix Enterprises</h2>
+        <p class="muted" style="margin-bottom:0;">Fast, minimal B2B Workforce Attendance &amp; Patrol SaaS. One platform, dedicated Google Sheet &amp; Live Analytics Dashboard for every business client.</p>
+      </div>
+    </section>
+
+    <div class="g3">
+      <a href="./client.html" class="portal">
+        <div>
+          <h3>Field Staff App</h3>
+          <h2>Staff Partner PWA</h2>
+          <p class="muted">1-tap Shift In, Patrol &amp; Shift Out with Static QR, 40m GPS lock, AI Blink Selfie &amp; offline sync.</p>
+        </div>
+        <span class="btn orange" style="text-align:center;">Open Staff App &rarr;</span>
+      </a>
+
+      <a href="./admin.html" class="portal">
+        <div>
+          <h3>Client Server</h3>
+          <h2>Business Admin &amp; Analytics</h2>
+          <p class="muted">Live attendance rate, 7-day trend, staff hours/payroll summary, checkpoint coverage &amp; A4 QR printer.</p>
+        </div>
+        <span class="btn primary" style="text-align:center;">Open Business Admin &rarr;</span>
+      </a>
+
+      <a href="./superadmin.html" class="portal">
+        <div>
+          <h3>Shivtrix Control</h3>
+          <h2>Super Admin Console</h2>
+          <p class="muted">Onboard new buyer businesses, link their Google Sheets, copy invite links &amp; control subscriptions.</p>
+        </div>
+        <span class="btn ghost" style="text-align:center;">Open Super Admin &rarr;</span>
+      </a>
+    </div>
+
+    <section class="card">
+      <h3>Server API Connection</h3>
+      <div class="g2" style="align-items:center;">
+        <input type="url" id="apiInput" placeholder="https://script.google.com/macros/s/.../exec" style="margin-bottom:0;" />
+        <button id="saveApiBtn" class="btn green" style="margin-top:0;" type="button">Connect &amp; Verify Server</button>
+      </div>
+      <div id="apiMsg" class="alert info hidden"></div>
+    </section>
+  </main>
+
+  <footer class="foot">Attandance Pro &bull; Shivtrix Enterprises, New Kenda, Asansol &bull; +91 84240 08055</footer>
+
+  <script type="module">
+    import { getMasterApiUrl, setMasterApiUrl } from "./config.js";
+    const pill = document.getElementById("srvPill");
+    const inp = document.getElementById("apiInput");
+    const msg = document.getElementById("apiMsg");
+
+    async function verify(url) {
+      if (!url) {
+        pill.className = "pill amber";
+        pill.textContent = "Not Connected";
+        return;
+      }
+      inp.value = url;
+      try {
+        const res = await fetch(url, { method: "GET", redirect: "follow" });
+        const d = await res.json();
+        if (d && d.status === "ok") {
+          pill.className = "pill green";
+          pill.textContent = "SERVER LIVE";
+          msg.className = "alert success";
+          msg.textContent = `Connected: ${d.service} | IST: ${d.server_ist}`;
+          msg.classList.remove("hidden");
+        } else throw new Error();
+      } catch (_) {
+        pill.className = "pill red";
+        pill.textContent = "Offline";
+        msg.className = "alert error";
+        msg.textContent = "Cannot reach server. Deploy Code.gs as Web App (Access: Anyone).";
+        msg.classList.remove("hidden");
+      }
+    }
+
+    document.getElementById("saveApiBtn").addEventListener("click", () => {
+      const v = inp.value.trim();
+      if (!v.startsWith("https://")) return alert("Paste a valid https://.../exec URL.");
+      setMasterApiUrl(v);
+      verify(v);
+    });
+    verify(getMasterApiUrl());
+  </script>
+</body>
+</html>
