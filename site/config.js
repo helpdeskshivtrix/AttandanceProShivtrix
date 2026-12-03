@@ -1,17 +1,11 @@
 /**
- * Attandance Pro - Shivtrix Enterprises | Central SaaS Config
- * Paste your deployed Google Apps Script Web App URL (/exec) below.
+ * Attandance Pro - Shivtrix Enterprises (v7.0 Config)
  */
 export const APP_CONFIG = {
   APP_NAME: "Attandance Pro",
   COMPANY_BRAND: "Shivtrix Enterprises",
-  FULL_TITLE: "Attandance Pro - Shivtrix Enterprises",
   SUPPORT_PHONE: "+91 84240 08055",
-  SUPPORT_EMAIL: "shivtrix.co.in@gmail.com",
-
-  // Paste your deployed Master SaaS Apps Script URL (/exec) here before pushing to GitHub:
-  MASTER_API_URL: "",
-
+  MASTER_API_URL: "", // Paste your Apps Script /exec URL here
   MAX_GPS_ACCURACY_METERS: 35,
   GPS_WARMUP_TIMEOUT_MS: 12000,
   REQUIRED_BLINKS: 2,
@@ -41,7 +35,7 @@ export function setMasterApiUrl(url) {
 export async function apiCall(payload) {
   const url = getMasterApiUrl();
   if (!url || !url.startsWith("https://")) {
-    throw new Error("Server URL not connected. Paste your Apps Script /exec URL on the Home Portal or in config.js.");
+    throw new Error("Server URL not connected. Configure MASTER_API_URL in config.js or on the Home Portal.");
   }
   const res = await fetch(url, {
     method: "POST",

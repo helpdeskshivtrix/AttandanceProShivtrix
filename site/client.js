@@ -5,8 +5,8 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 }
 
-const SESS_KEY = "attpro_client_v5";
-const DB_NAME = "AttProOfflineDB";
+const SESS_KEY = "attpro_client_v7";
+const DB_NAME = "AttProOfflineDB_v7";
 const STORE = "punches";
 
 const st = {
@@ -92,14 +92,8 @@ setInterval(() => {
 
 function updateNet() {
   const el = document.getElementById("netPill");
-  if (navigator.onLine) {
-    el.textContent = "ONLINE";
-    el.className = "pill green";
-    syncQueue();
-  } else {
-    el.textContent = "OFFLINE";
-    el.className = "pill red";
-  }
+  if (navigator.onLine) { el.textContent = "ONLINE"; el.className = "pill green"; syncQueue(); }
+  else { el.textContent = "OFFLINE"; el.className = "pill red"; }
 }
 window.addEventListener("online", updateNet);
 window.addEventListener("offline", updateNet);
@@ -108,6 +102,57 @@ async function updQ() {
   const n = (await qAll()).length;
   document.getElementById("qPill").textContent = `Q: ${n}`;
   return n;
+}
+
+function applyShiftStateUI(shiftState) {
+  if (!shiftState) return;
+  document.getElementById("shiftStateLbl").textContent = shiftState.status_label || shiftState.state;
+  document.getElementById("workHrsLbl").textContent = `${Number(shiftState.working_hours || 0).toFixed(2)} hrs`;
+
+  const allowed = shiftState.allowed_actions || [];
+  const btnIn = document.getElementById("btnCheckIn");
+  const btnPat = document.getElementById("btnPatrol");
+  const btnOut = document.getElementById("btnCheckOut");
+  const lockAlert = document.getElementById("shiftLockAlert");
+  const startBtn = document.getElementById("startQrBtn");
+  const photoBtn = document.getElementById("scanPhotoBtn");
+
+  btnIn.disabled = !allowed.includes("CHECK_IN");
+  btnPat.disabled = !allowed.includes("PATROL");
+  btnOut.disabled = !allowed.includes("CHECK_OUT");
+
+  [btnIn, btnPat, btnOut].forEach((b) => b.classList.remove("active"));
+
+  if (allowed.length === 0) {
+    startBtn.disabled = true;
+    photoBtn.disabled = true;
+    lockAlert.classList.remove("hidden");
+    lockAlert.textContent = shiftState.state === "ON_LEAVE"
+      ? "You are on Approved Leave today. Attendance punching is locked."
+      : `Shift completed for today (${shiftState.status_label}). No further punches needed until tomorrow.`;
+  } else {
+    startBtn.disabled = false;
+    photoBtn.disabled = false;
+    lockAlert.classList.add("hidden");
+    const firstAllowed = allowed[0];
+    st.punch = firstAllowed;
+    if (firstAllowed === "CHECK_IN") btnIn.classList.add("active");
+    else if (firstAllowed === "PATROL") btnPat.classList.add("active");
+    else if (firstAllowed === "CHECK_OUT") btnOut.classList.add("active");
+  }
+}
+
+function renderNotifs(list) {
+  const box = document.getElementById("clientNotifList");
+  if (!list || !list.length) {
+    box.textContent = "No new messages from Control Room.";
+    return;
+  }
+  box.innerHTML = list.slice(0, 4).map((n) => `
+    <div style="padding:5px 0; border-bottom:1px solid var(--border);">
+      <strong>${n.message}</strong> <span class="muted">(${n.time_ist.split(",")[1] || n.time_ist})</span>
+    </div>
+  `).join("");
 }
 
 const up = new URLSearchParams(window.location.search);
@@ -119,22 +164,15 @@ function enterApp() {
   document.getElementById("cSub").textContent = `Attandance Pro • ${st.sess.company.company_id}`;
   document.getElementById("pName").textContent = `${st.sess.staff.full_name} (${st.sess.staff.role})`;
   document.getElementById("authCard").classList.add("hidden");
-  ["staffBar", "scanCard", "histCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
+  ["staffBar", "notifCard", "scanCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
 
-  const sel = document.getElementById("demoSel");
-  sel.innerHTML = "";
-  Object.entries(st.sess.checkpoints || {}).forEach(([id, cp]) => {
-    const o = document.createElement("option");
-    o.value = id;
-    o.textContent = `${id} — ${cp.name}`;
-    sel.appendChild(o);
-  });
+  applyShiftStateUI(st.sess.shift_state);
+  renderNotifs(st.sess.notifications);
   updQ();
-  loadHist();
-  refreshCheckpointsQuietly();
+  refreshSessionLive();
 }
 
-async function refreshCheckpointsQuietly() {
+async function refreshSessionLive() {
   if (!st.sess || !navigator.onLine) return;
   try {
     const d = await apiCall({
@@ -142,21 +180,12 @@ async function refreshCheckpointsQuietly() {
       company_id: st.sess.company.company_id,
       staff_id: st.sess.staff.staff_id
     });
-    if (d && d.checkpoints) {
-      st.sess.checkpoints = d.checkpoints;
-      st.sess.company = d.company;
-      localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
-      const sel = document.getElementById("demoSel");
-      if (sel) {
-        sel.innerHTML = "";
-        Object.entries(st.sess.checkpoints).forEach(([id, cp]) => {
-          const o = document.createElement("option");
-          o.value = id;
-          o.textContent = `${id} — ${cp.name}`;
-          sel.appendChild(o);
-        });
-      }
-    }
+    st.sess.checkpoints = d.checkpoints;
+    st.sess.shift_state = d.shift_state;
+    st.sess.notifications = d.notifications;
+    localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+    applyShiftStateUI(d.shift_state);
+    renderNotifs(d.notifications);
   } catch (_) {}
 }
 
@@ -165,10 +194,10 @@ document.getElementById("cLoginBtn").addEventListener("click", async () => {
   const sid = document.getElementById("cSid").value.trim();
   const m = document.getElementById("cAuthMsg");
   if (!cid || !sid) { m.className = "alert error"; m.textContent = "Enter Company ID and Staff ID."; m.classList.remove("hidden"); return; }
-  m.className = "alert info"; m.textContent = "Verifying..."; m.classList.remove("hidden");
+  m.className = "alert info"; m.textContent = "Connecting..."; m.classList.remove("hidden");
   try {
     const d = await apiCall({ action: "client_auth", company_id: cid, staff_id: sid });
-    st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints };
+    st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints, shift_state: d.shift_state, notifications: d.notifications };
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     m.classList.add("hidden");
     enterApp();
@@ -183,18 +212,32 @@ document.getElementById("cExitBtn").addEventListener("click", async () => {
 
 document.querySelectorAll(".act-btn").forEach((b) => {
   b.addEventListener("click", () => {
+    if (b.disabled) return;
     document.querySelectorAll(".act-btn").forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
     st.punch = b.getAttribute("data-p");
   });
 });
 
-document.getElementById("demoChk").addEventListener("change", (e) => {
-  document.getElementById("demoBox").classList.toggle("hidden", !e.target.checked);
+document.getElementById("toggleLeaveReqBtn").addEventListener("click", () => {
+  document.getElementById("leaveReqBox").classList.toggle("hidden");
 });
-document.getElementById("demoGoBtn").addEventListener("click", () => {
-  const v = document.getElementById("demoSel").value;
-  if (v) onQr(v);
+
+document.getElementById("submitLeaveBtn").addEventListener("click", async () => {
+  const m = document.getElementById("leaveReqMsg");
+  m.className = "alert info"; m.textContent = "Sending leave request..."; m.classList.remove("hidden");
+  try {
+    await apiCall({
+      action: "client_request_leave",
+      company_id: st.sess.company.company_id,
+      staff_id: st.sess.staff.staff_id,
+      from_date: document.getElementById("reqFrom").value,
+      to_date: document.getElementById("reqTo").value || document.getElementById("reqFrom").value,
+      reason: document.getElementById("reqReason").value.trim()
+    });
+    m.className = "alert success"; m.textContent = "Leave request sent to Admin!";
+    refreshSessionLive();
+  } catch (e) { m.className = "alert error"; m.textContent = e.message; }
 });
 
 async function stopQr() {
@@ -213,22 +256,16 @@ async function onQr(raw) {
   const qm = document.getElementById("qrMsg");
   let cps = st.sess?.checkpoints || {};
 
-  // If QR ID not in local cache yet, auto-sync latest checkpoints from server once
   if (!cps[id] && navigator.onLine) {
-    qm.className = "alert info";
-    qm.textContent = `Scanned "${id}" — checking latest site list...`;
-    qm.classList.remove("hidden");
-    await refreshCheckpointsQuietly();
+    await refreshSessionLive();
     cps = st.sess?.checkpoints || {};
   }
-
   if (!cps[id]) {
     qm.className = "alert error";
-    qm.textContent = `Unknown QR "${id}". Register this ID in Business Admin first.`;
+    qm.textContent = `Unknown QR "${id}". Register this ID in Admin Settings first.`;
     qm.classList.remove("hidden");
     return;
   }
-
   st.qrBusy = true;
   await stopQr();
   st.cpId = id;
@@ -243,35 +280,24 @@ async function startCameraWithSource(cameraConfig) {
     verbose: false,
     experimentalFeatures: { useBarCodeDetectorIfSupported: true }
   });
-
-  const scanCfg = {
-    fps: 12,
-    qrbox: (vw, vh) => {
-      const side = Math.max(180, Math.floor(Math.min(vw, vh) * 0.78));
-      return { width: side, height: side };
-    },
-    disableFlip: false
-  };
-
-  await st.qr.start(cameraConfig, scanCfg, (t) => onQr(t), () => {});
+  await st.qr.start(
+    cameraConfig,
+    { fps: 12, qrbox: (vw, vh) => { const s = Math.max(180, Math.floor(Math.min(vw, vh) * 0.78)); return { width: s, height: s }; }, disableFlip: false },
+    (t) => onQr(t),
+    () => {}
+  );
   st.qrOn = true;
   document.getElementById("startQrBtn").classList.add("hidden");
   document.getElementById("qrCamControls").classList.remove("hidden");
   qm.className = "alert info";
-  qm.textContent = "Point rear camera at checkpoint QR code.";
+  qm.textContent = "Point rear camera at Gate QR code.";
 }
 
 document.getElementById("startQrBtn").addEventListener("click", async () => {
   if (st.qrOn) return;
   const qm = document.getElementById("qrMsg");
-  qm.className = "alert info"; qm.textContent = "Opening rear camera..."; qm.classList.remove("hidden");
-  if (typeof window.Html5Qrcode === "undefined") {
-    qm.className = "alert error"; qm.textContent = "QR scanner library not loaded. Check connection.";
-    return;
-  }
-
+  qm.className = "alert info"; qm.textContent = "Opening camera..."; qm.classList.remove("hidden");
   try {
-    // Enumerate cameras so we can select the primary rear lens and allow switching
     const cams = await window.Html5Qrcode.getCameras();
     if (cams && cams.length > 0) {
       st.cameras = cams;
@@ -279,75 +305,37 @@ document.getElementById("startQrBtn").addEventListener("click", async () => {
       st.camIdx = backIdx !== -1 ? backIdx : cams.length - 1;
     }
   } catch (_) {}
-
   try {
-    if (st.cameras.length > 0) {
-      await startCameraWithSource(st.cameras[st.camIdx].id);
-    } else {
-      await startCameraWithSource({ facingMode: "environment" });
-    }
+    await startCameraWithSource(st.cameras.length > 0 ? st.cameras[st.camIdx].id : { facingMode: "environment" });
   } catch (_) {
-    try {
-      await startCameraWithSource({ facingMode: "environment" });
-    } catch (err2) {
-      st.qrOn = false;
-      qm.className = "alert error";
-      qm.textContent = "Camera blocked or busy. Allow camera permission or use 'Scan QR from Camera Photo' below.";
-    }
+    try { await startCameraWithSource({ facingMode: "environment" }); }
+    catch (_) { qm.className = "alert error"; qm.textContent = "Use 'Scan QR from Camera Photo' below."; }
   }
 });
 
 document.getElementById("switchCamBtn").addEventListener("click", async () => {
-  if (!st.cameras || st.cameras.length < 2) {
-    const qm = document.getElementById("qrMsg");
-    qm.className = "alert warn";
-    qm.textContent = "Only one camera lens detected on this device.";
-    qm.classList.remove("hidden");
-    return;
-  }
+  if (!st.cameras || st.cameras.length < 2) return;
   await stopQr();
   st.camIdx = (st.camIdx + 1) % st.cameras.length;
-  const qm = document.getElementById("qrMsg");
-  qm.className = "alert info";
-  qm.textContent = `Switching to lens ${st.camIdx + 1}/${st.cameras.length}...`;
-  qm.classList.remove("hidden");
-  try {
-    await startCameraWithSource(st.cameras[st.camIdx].id);
-  } catch (e) {
-    qm.className = "alert error";
-    qm.textContent = "Failed switching lens: " + e.message;
-  }
+  await startCameraWithSource(st.cameras[st.camIdx].id);
 });
-
 document.getElementById("stopQrBtn").addEventListener("click", stopQr);
 
-// Photo / File QR Scan Fallback (works on every Android camera app)
-document.getElementById("scanPhotoBtn").addEventListener("click", () => {
-  document.getElementById("qrFileInput").click();
-});
-
+document.getElementById("scanPhotoBtn").addEventListener("click", () => document.getElementById("qrFileInput").click());
 document.getElementById("qrFileInput").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  const qm = document.getElementById("qrMsg");
-  qm.className = "alert info";
-  qm.textContent = "Reading QR from photo...";
-  qm.classList.remove("hidden");
-
   await stopQr();
   try {
-    const fileScanner = new window.Html5Qrcode("qrBox", {
-      verbose: false,
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true }
-    });
-    const decoded = await fileScanner.scanFile(file, false);
-    try { fileScanner.clear(); } catch (_) {}
+    const fs = new window.Html5Qrcode("qrBox", { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+    const decoded = await fs.scanFile(file, false);
+    try { fs.clear(); } catch (_) {}
     e.target.value = "";
     onQr(decoded);
   } catch (_) {
     e.target.value = "";
-    qm.className = "alert error";
-    qm.textContent = "Could not detect a clear QR code in that photo. Hold steady and try again.";
+    const qm = document.getElementById("qrMsg");
+    qm.className = "alert error"; qm.textContent = "QR not clear in photo. Try again."; qm.classList.remove("hidden");
   }
 });
 
@@ -374,16 +362,6 @@ function startGps() {
   const gm = document.getElementById("gpsMsg");
   gm.className = "alert info"; gm.textContent = "Acquiring GPS lock...";
 
-  if (document.getElementById("demoChk").checked) {
-    st.gps = { lat: st.cp.lat, lng: st.cp.lng, accuracy: 6 };
-    st.dist = 1.1;
-    document.getElementById("dVal").textContent = "1.1m";
-    document.getElementById("aVal").textContent = "±6m";
-    gm.className = "alert success"; gm.textContent = "Test Mode Verified. Opening selfie cam...";
-    setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 600);
-    return;
-  }
-
   let best = null;
   st.gpsWatch = navigator.geolocation.watchPosition(
     (p) => {
@@ -401,8 +379,8 @@ function startGps() {
         }
         st.gps = { lat: latitude, lng: longitude, accuracy: Math.round(accuracy) };
         st.dist = Number(d.toFixed(1));
-        gm.className = "alert success"; gm.textContent = `Verified (${st.dist}m). Opening blink cam...`;
-        setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 600);
+        gm.className = "alert success"; gm.textContent = `Verified (${st.dist}m). Opening blink camera...`;
+        setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 500);
       }
     },
     (e) => { stopGps(); gm.className = "alert error"; gm.textContent = e.message; document.getElementById("retryGpsBtn").classList.remove("hidden"); },
@@ -506,7 +484,7 @@ async function finishPunch(ok) {
   ctx.drawImage(vid, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, sz, sz);
 
   const ist = getIST(), ep = Date.now();
-  ctx.fillStyle = "rgba(7,11,20,0.78)";
+  ctx.fillStyle = "rgba(30,33,57,0.82)";
   ctx.fillRect(0, sz - 36, sz, 36);
   ctx.fillStyle = "#fff";
   ctx.font = "bold 11px monospace";
@@ -541,7 +519,7 @@ async function finishPunch(ok) {
   document.getElementById("doneCard").classList.remove("hidden");
   document.getElementById("doneSummary").innerHTML = `
     <div><strong>${rec.punch_type}</strong> @ ${rec.checkpoint_id} (${rec.distance_m}m)</div>
-    <div class="small muted">${rec.record_id} &bull; ${rec.device_ist_time} &bull; ${rec.liveness_status}</div>
+    <div class="small">${rec.record_id} &bull; ${rec.device_ist_time}</div>
   `;
   syncQueue();
 }
@@ -550,46 +528,45 @@ async function syncQueue() {
   if (st.syncing) return;
   const sm = document.getElementById("syncMsg");
   const items = await qAll();
-  if (!items.length) { if (sm) { sm.className = "alert success"; sm.textContent = "All synced to Company Sheet."; } return; }
+  if (!items.length) { if (sm) { sm.className = "alert success"; sm.textContent = "All records synced."; } return; }
   if (!navigator.onLine) { if (sm) { sm.className = "alert warn"; sm.textContent = `Offline: ${items.length} queued.`; } return; }
 
   st.syncing = true;
   if (sm) { sm.className = "alert info"; sm.textContent = `Syncing ${items.length}...`; }
   let done = 0;
   for (const it of items) {
-    try { await apiCall(it); await qDel(it.record_id); done++; } catch (_) { break; }
+    try {
+      const res = await apiCall(it);
+      await qDel(it.record_id);
+      if (res.shift_state) {
+        st.sess.shift_state = res.shift_state;
+        localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+        applyShiftStateUI(res.shift_state);
+      }
+      done++;
+    } catch (err) {
+      // If server rejected due to strict shift lock, remove invalid queued punch and show message
+      if (String(err.message).includes("not allowed") || String(err.message).includes("already")) {
+        await qDel(it.record_id);
+        if (sm) { sm.className = "alert error"; sm.textContent = err.message; }
+      }
+      break;
+    }
   }
   st.syncing = false;
   const rem = await updQ();
-  if (rem === 0) {
-    if (sm) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
-    loadHist();
-  } else if (sm) {
-    sm.className = "alert warn"; sm.textContent = `${rem} queued — retrying automatically.`;
+  if (rem === 0 && done > 0) {
+    if (sm) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live to Dashboard.`; }
+    refreshSessionLive();
   }
 }
 
-async function loadHist() {
-  if (!st.sess || !navigator.onLine) return;
-  const box = document.getElementById("histList");
-  try {
-    const r = await apiCall({ action: "client_my_logs", company_id: st.sess.company.company_id, staff_id: st.sess.staff.staff_id });
-    const l = r.logs || [];
-    box.innerHTML = l.length ? l.slice(0, 6).map((x) => `
-      <div style="padding:6px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between;">
-        <span><strong>${x.punch_type}</strong> @ ${x.checkpoint_id}</span>
-        <span class="muted">${x.server_sync_ist.split(",")[1] || x.server_sync_ist}</span>
-      </div>
-    `).join("") : "No punches yet.";
-  } catch (_) {}
-}
-
 document.getElementById("syncBtn").addEventListener("click", syncQueue);
-document.getElementById("refHistBtn").addEventListener("click", loadHist);
 document.getElementById("nextBtn").addEventListener("click", () => {
   document.getElementById("doneCard").classList.add("hidden");
   document.getElementById("scanCard").classList.remove("hidden");
   document.getElementById("qrMsg").classList.add("hidden");
+  refreshSessionLive();
 });
 
 updateNet();

@@ -7,56 +7,54 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icons/logo-64.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <meta name="theme-color" content="#070b14" />
+  <meta name="theme-color" content="#1e2139" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <a href="./index.html" class="brand">
-      <img src="./icons/logo-64.png" alt="Attandance Pro Logo" class="brand-logo" />
-      <div class="brand-text">
-        <h1>Attandance Pro</h1>
-        <div class="sub">Shivtrix Enterprises</div>
+  <header class="mob-top">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <img src="./icons/logo-64.png" alt="Logo" style="width:34px; height:34px; border-radius:9px;" />
+      <div>
+        <strong style="display:block; font-size:0.98rem;">Attandance Pro</strong>
+        <small style="color:#f97316; font-weight:700; font-size:0.66rem;">SHIVTRIX ENTERPRISES</small>
       </div>
-    </a>
-    <div class="top-right">
-      <span id="srvPill" class="pill amber">Checking...</span>
     </div>
+    <span id="srvPill" class="pill amber">Checking...</span>
   </header>
 
-  <main class="wrap-lg">
+  <main style="max-width:1040px; margin:24px auto; padding:0 16px; display:flex; flex-direction:column; gap:18px;">
     <section class="card" style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
-      <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:68px; height:68px; border-radius:16px; box-shadow:0 0 20px rgba(56,189,248,0.28);" />
+      <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:66px; height:66px; border-radius:15px;" />
       <div style="flex:1; min-width:220px;">
-        <h2 style="font-size:1.2rem;">Attandance Pro — Shivtrix Enterprises</h2>
-        <p class="muted" style="margin-bottom:0;">Fast, minimal B2B Workforce Attendance &amp; Patrol SaaS. One platform, dedicated Google Sheet &amp; Live Analytics Dashboard for every business client.</p>
+        <h2 style="font-size:1.2rem; margin-bottom:4px;">Attandance Pro — Shivtrix Enterprises</h2>
+        <p class="muted" style="font-size:0.86rem;">Cross-platform Workforce Attendance &amp; Patrol Suite (Web PWA, Android APK, Windows EXE &amp; iOS Home Screen App) with strict daily Shift Lock and 7-day automated CSV backup.</p>
       </div>
     </section>
 
     <div class="g3">
-      <a href="./client.html" class="portal">
+      <a href="./client.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between;">
         <div>
-          <h3>Field Staff App</h3>
-          <h2>Staff Partner PWA</h2>
-          <p class="muted">1-tap Shift In, Patrol &amp; Shift Out with Static QR, 40m GPS lock, AI Blink Selfie &amp; offline sync.</p>
+          <h3>Mobile / Field App</h3>
+          <h2 style="font-size:1.05rem; margin-bottom:6px;">Staff Partner App</h2>
+          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Strict daily Shift-In / Patrol / Shift-Out lock, Gate QR, 40m GPS, Blink Selfie, Leave Request &amp; In-App Alerts.</p>
         </div>
         <span class="btn orange" style="text-align:center;">Open Staff App &rarr;</span>
       </a>
 
-      <a href="./admin.html" class="portal">
+      <a href="./admin.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between;">
         <div>
-          <h3>Client Server</h3>
-          <h2>Business Admin &amp; Analytics</h2>
-          <p class="muted">Live attendance rate, 7-day trend, staff hours/payroll summary, checkpoint coverage &amp; A4 QR printer.</p>
+          <h3>Business Server</h3>
+          <h2 style="font-size:1.05rem; margin-bottom:6px;">Attendance Dashboard</h2>
+          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Employees Inside/Outside/Leave rings, Working &amp; Outside hours, Interactive Calendar, Top Workers, Footage &amp; Notifications.</p>
         </div>
-        <span class="btn primary" style="text-align:center;">Open Business Admin &rarr;</span>
+        <span class="btn primary" style="text-align:center;">Open Attendance Dashboard &rarr;</span>
       </a>
 
-      <a href="./superadmin.html" class="portal">
+      <a href="./superadmin.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between;">
         <div>
           <h3>Shivtrix Control</h3>
-          <h2>Super Admin Console</h2>
-          <p class="muted">Onboard new buyer businesses, link their Google Sheets, copy invite links &amp; control subscriptions.</p>
+          <h2 style="font-size:1.05rem; margin-bottom:6px;">Super Admin Console</h2>
+          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Register buyer companies, link their Google Sheets, copy Admin/Staff links &amp; control subscriptions.</p>
         </div>
         <span class="btn ghost" style="text-align:center;">Open Super Admin &rarr;</span>
       </a>
@@ -72,8 +70,6 @@
     </section>
   </main>
 
-  <footer class="foot">Attandance Pro &bull; Shivtrix Enterprises, New Kenda, Asansol &bull; +91 84240 08055</footer>
-
   <script type="module">
     import { getMasterApiUrl, setMasterApiUrl } from "./config.js";
     const pill = document.getElementById("srvPill");
@@ -81,36 +77,26 @@
     const msg = document.getElementById("apiMsg");
 
     async function verify(url) {
-      if (!url) {
-        pill.className = "pill amber";
-        pill.textContent = "Not Connected";
-        return;
-      }
+      if (!url) { pill.className = "pill amber"; pill.textContent = "Not Connected"; return; }
       inp.value = url;
       try {
         const res = await fetch(url, { method: "GET", redirect: "follow" });
         const d = await res.json();
         if (d && d.status === "ok") {
-          pill.className = "pill green";
-          pill.textContent = "SERVER LIVE";
-          msg.className = "alert success";
-          msg.textContent = `Connected: ${d.service} | IST: ${d.server_ist}`;
+          pill.className = "pill green"; pill.textContent = "SERVER LIVE";
+          msg.className = "alert success"; msg.textContent = `Connected: ${d.service} | IST: ${d.server_ist}`;
           msg.classList.remove("hidden");
         } else throw new Error();
       } catch (_) {
-        pill.className = "pill red";
-        pill.textContent = "Offline";
-        msg.className = "alert error";
-        msg.textContent = "Cannot reach server. Deploy Code.gs as Web App (Access: Anyone).";
+        pill.className = "pill red"; pill.textContent = "Offline";
+        msg.className = "alert error"; msg.textContent = "Server unreachable. Check Code.gs Web App deployment.";
         msg.classList.remove("hidden");
       }
     }
-
     document.getElementById("saveApiBtn").addEventListener("click", () => {
       const v = inp.value.trim();
-      if (!v.startsWith("https://")) return alert("Paste a valid https://.../exec URL.");
-      setMasterApiUrl(v);
-      verify(v);
+      if (!v.startsWith("https://")) return alert("Enter valid https://.../exec URL.");
+      setMasterApiUrl(v); verify(v);
     });
     verify(getMasterApiUrl());
   </script>

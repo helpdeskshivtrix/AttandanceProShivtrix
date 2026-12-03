@@ -6,10 +6,17 @@ const sess = {
   cid: qp.get("company") || sessionStorage.getItem("attpro_cid") || "",
   pin: sessionStorage.getItem("attpro_pin") || "",
   cname: "",
-  logs: [],
-  staff: [],
+  selectedDay: "",
+  calYear: new Date().getFullYear(),
+  calMonth: new Date().getMonth(),
+  employees: [],
+  topWorkers: [],
+  activeDates: {},
+  leaves: [],
+  alerts: [],
+  backups: [],
   cps: [],
-  staffSummary: []
+  logs: []
 };
 
 if (sess.cid) document.getElementById("inCid").value = sess.cid;
@@ -21,203 +28,308 @@ function msg(id, type, text) {
   el.classList.remove("hidden");
 }
 
+function initials(name) {
+  return String(name || "ST").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "ST";
+}
+
 function baseUrl() {
   return window.location.origin + window.location.pathname.replace(/\/[^/]*$/, "");
 }
 
-document.querySelectorAll(".tab").forEach((b) => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
-    b.classList.add("active");
-    ["tAnalytics", "tLive", "tStaff", "tSites"].forEach((id) => {
-      document.getElementById(id).classList.add("hidden");
+// Sidebar View Switcher
+document.querySelectorAll(".nav-item").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const target = btn.getAttribute("data-view");
+    ["vDashboard", "vEmployees", "vSettings", "vReports", "vFootage", "vNotifications"].forEach((v) => {
+      document.getElementById(v).classList.add("hidden");
     });
-    document.getElementById(b.getAttribute("data-tab")).classList.remove("hidden");
-    if (sess.cid && sess.pin) loadDash();
+    document.getElementById(target).classList.remove("hidden");
+    const titles = {
+      vDashboard: "Attendance Dashboard",
+      vEmployees: "Employees Directory",
+      vSettings: "Settings & Gate QR",
+      vReports: "Reports & 7-Day Backup",
+      vFootage: "Selfie & Patrol Footage",
+      vNotifications: "Notifications & Call Dispatch"
+    };
+    document.getElementById("pageTitle").textContent = titles[target] || "Attendance Dashboard";
   });
 });
 
-// Auto-refresh live dashboard every 20 seconds while tab is visible
-setInterval(() => {
-  if (sess.cid && sess.pin && !document.hidden) {
-    loadDash();
-  }
-}, 20000);
+function setRing(circleId, pctId, pct) {
+  const c = document.getElementById(circleId);
+  const p = document.getElementById(pctId);
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const circumference = 157;
+  c.style.strokeDashoffset = String(circumference - (circumference * clamped) / 100);
+  p.textContent = `${clamped}%`;
+}
 
 async function loadDash() {
   try {
-    const d = await apiCall({ action: "admin_get_dashboard", company_id: sess.cid, admin_pin: sess.pin });
+    const payload = { action: "admin_get_dashboard", company_id: sess.cid, admin_pin: sess.pin };
+    if (sess.selectedDay) payload.date_key = sess.selectedDay;
+    const d = await apiCall(payload);
+
     sess.cname = d.tenant.company_name;
-    sess.logs = d.logs || [];
-    sess.staff = d.staff || [];
+    sess.selectedDay = d.selected_day;
+    sess.employees = d.employees || [];
+    sess.topWorkers = d.top_workers || [];
+    sess.activeDates = d.active_dates || {};
+    sess.leaves = d.leaves || [];
+    sess.alerts = d.alerts || [];
+    sess.backups = d.backups || [];
     sess.cps = d.checkpoints || [];
-    sess.staffSummary = d.analytics?.staff_summary || [];
+    sess.logs = d.logs || [];
 
-    document.getElementById("admTitle").textContent = d.tenant.company_name;
-    document.getElementById("admSub").textContent = `Attandance Pro • ${d.tenant.company_id}`;
-    document.getElementById("sheetBtn").href = d.tenant.buyer_sheet_url;
-    document.getElementById("syncTimeLbl").textContent = `Server IST: ${d.server_ist}`;
+    document.getElementById("sbCompTag").textContent = d.tenant.company_id;
+    document.getElementById("sheetLinkBtn").href = d.tenant.buyer_sheet_url;
+    document.getElementById("subDateLbl").textContent = `${d.tenant.company_name} • Date: ${d.selected_day} • IST: ${d.server_ist}`;
 
-    document.getElementById("kOnDuty").textContent = d.kpis.on_duty_now;
-    document.getElementById("kPresentSub").textContent = `${d.kpis.present_today} / ${d.kpis.active_staff} present`;
-    document.getElementById("kAttRate").textContent = `${d.kpis.attendance_rate}%`;
-    document.getElementById("kAbsSub").textContent = `${d.kpis.absenteeism_rate}% absent today`;
-    document.getElementById("kPunches").textContent = d.kpis.today_punches;
-    document.getElementById("kSitesSub").textContent = `${d.kpis.total_checkpoints} checkpoints`;
-    document.getElementById("kLiveRate").textContent = `${d.kpis.liveness_rate}%`;
-    document.getElementById("kAlerts").textContent = d.kpis.flagged_today;
+    // 2x2 Pastel Cards & Circular Rings
+    document.getElementById("kTotal").textContent = String(d.kpis.total_employees).padStart(2, "0");
+    setRing("ringTotal", "pctTotal", d.kpis.total_employees > 0 ? 100 : 0);
 
-    renderAnalytics(d.analytics);
-    renderLogs();
-    renderStaff();
-    renderCps();
+    document.getElementById("kInside").textContent = String(d.kpis.employees_inside).padStart(2, "0");
+    setRing("ringInside", "pctInside", d.kpis.inside_pct);
+
+    document.getElementById("kOutside").textContent = String(d.kpis.employees_outside).padStart(2, "0");
+    setRing("ringOutside", "pctOutside", d.kpis.outside_pct);
+
+    document.getElementById("kLeave").textContent = String(d.kpis.employees_on_leave).padStart(2, "0");
+    setRing("ringLeave", "pctLeave", d.kpis.leave_pct);
+
+    renderCalendar();
+    renderEmployeesDash();
+    renderTopWorkers();
+    renderLeaveManager();
+    renderManageEmployees();
+    renderCheckpoints();
+    renderFootage();
+    renderNotifications();
+    renderBackups();
   } catch (e) {
-    alert("Refresh failed: " + e.message);
+    alert("Sync failed: " + e.message);
   }
 }
 
-function renderAnalytics(an) {
-  const chart = document.getElementById("trendChart");
-  const trend = an?.trend_7d || [];
-  const maxVal = Math.max(1, ...trend.map((x) => x.punches));
-  chart.innerHTML = trend.map((day) => {
-    const pct = Math.max(6, Math.round((day.punches / maxVal) * 100));
-    return `
-      <div class="bar-col" title="${day.date}: ${day.punches} punches, ${day.present_staff} staff">
-        <div class="bar-num">${day.punches}</div>
-        <div class="bar-fill" style="height:${pct}%;"></div>
-        <div class="bar-lbl">${day.label}</div>
-      </div>
-    `;
-  }).join("");
+function renderCalendar() {
+  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  document.getElementById("calMonthLbl").textContent = `${months[sess.calMonth]} ${sess.calYear}`;
+  const grid = document.getElementById("calGrid");
+  const dows = ["Mo","Tu","We","Th","Fr","Sa","Su"];
+  let html = dows.map((d) => `<div class="cal-dow">${d}</div>`).join("");
 
-  const covBox = document.getElementById("coverageBars");
-  const cov = an?.checkpoint_coverage || [];
-  const maxCp = Math.max(1, ...cov.map((c) => c.count));
-  covBox.innerHTML = cov.length ? cov.slice(0, 6).map((c) => {
-    const w = Math.round((c.count / maxCp) * 100);
-    return `
-      <div class="prog-row">
-        <div class="prog-head"><span><strong>${c.id}</strong> <span class="muted">${c.name}</span></span><span>${c.count} scans</span></div>
-        <div class="prog-track"><div class="prog-bar" style="width:${w}%;"></div></div>
-      </div>
-    `;
-  }).join("") : `<div class="muted">No checkpoint scan data yet.</div>`;
+  const firstDay = new Date(sess.calYear, sess.calMonth, 1).getDay(); // 0=Sun..6=Sat
+  const offset = (firstDay + 6) % 7; // Monday=0
+  const daysInMonth = new Date(sess.calYear, sess.calMonth + 1, 0).getDate();
 
-  const pb = document.getElementById("payrollBody");
-  if (!sess.staffSummary.length) {
-    pb.innerHTML = `<tr><td colspan="7" class="muted">No active staff yet.</td></tr>`;
-    return;
+  for (let i = 0; i < offset; i++) html += `<div></div>`;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const mm = String(sess.calMonth + 1).padStart(2, "0");
+    const dd = String(day).padStart(2, "0");
+    const key = `${sess.calYear}-${mm}-${dd}`;
+    const isSel = key === sess.selectedDay;
+    const hasData = Boolean(sess.activeDates[key]);
+    html += `<div class="cal-day ${isSel ? "selected" : ""} ${hasData ? "has-data" : ""}" data-day="${key}">${day}</div>`;
   }
-  pb.innerHTML = sess.staffSummary.map((s) => {
-    const stClass = s.live_status === "ON_DUTY" ? "green" : (s.live_status === "OFF_DUTY" ? "blue" : "red");
-    return `
-      <tr>
-        <td><strong>${s.staff_id}</strong></td>
-        <td><strong>${s.full_name}</strong><div class="small muted">${s.role}</div></td>
-        <td><span class="pill ${stClass}">${s.live_status.replace("_", " ")}</span></td>
-        <td>${s.days_present}</td>
-        <td><strong>${s.hours_worked} hrs</strong></td>
-        <td>${s.patrol_scans}</td>
-        <td><span class="pill ${s.compliance_pct >= 90 ? "green" : "amber"}">${s.compliance_pct}%</span></td>
-      </tr>
-    `;
-  }).join("");
-}
-
-function renderLogs() {
-  const q = document.getElementById("logSearch").value.trim().toLowerCase();
-  const tb = document.getElementById("logsBody");
-  const rows = sess.logs.filter((r) => !q || `${r.staff_id} ${r.staff_name} ${r.checkpoint_id} ${r.punch_type}`.toLowerCase().includes(q));
-  if (!rows.length) {
-    tb.innerHTML = `<tr><td colspan="6" class="muted">No logs yet.</td></tr>`;
-    return;
-  }
-  tb.innerHTML = rows.map((r) => {
-    const lv = r.liveness_status === "BLINK_VERIFIED" ? "green" : "amber";
-    const au = String(r.clock_audit_flag).includes("TAMPER") ? "red" : "blue";
-    return `
-      <tr>
-        <td><strong>${r.server_sync_ist}</strong></td>
-        <td><strong>${r.staff_id}</strong><div class="small muted">${r.staff_name || ""}</div></td>
-        <td><span class="pill blue">${r.punch_type}</span></td>
-        <td><strong>${r.checkpoint_id}</strong><div class="small muted">${r.distance_m}m</div></td>
-        <td><span class="pill ${lv}">${r.liveness_status}</span> <span class="pill ${au}">${r.clock_audit_flag}</span></td>
-        <td style="display:flex; gap:5px;">
-          ${r.selfie_url && r.selfie_url.startsWith("http") ? `<a class="btn-sm primary" href="${r.selfie_url}" target="_blank" rel="noopener">Selfie</a>` : ""}
-          <a class="btn-sm" href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">Map</a>
-        </td>
-      </tr>
-    `;
-  }).join("");
-}
-
-function renderStaff() {
-  const tb = document.getElementById("staffBody");
-  if (!sess.staff.length) {
-    tb.innerHTML = `<tr><td colspan="5" class="muted">No staff added.</td></tr>`;
-    return;
-  }
-  const base = baseUrl();
-  const apiP = encodeURIComponent(getMasterApiUrl());
-  tb.innerHTML = "";
-  sess.staff.forEach((s) => {
-    const act = s.status === "ACTIVE";
-    const inv = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(s.staff_id)}&api=${apiP}`;
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td><strong>${s.staff_id}</strong></td>
-      <td><strong>${s.full_name}</strong><div class="small muted">${s.role}</div></td>
-      <td>${s.phone || "-"}</td>
-      <td><span class="pill ${act ? "green" : "red"}">${s.status}</span></td>
-      <td style="display:flex; gap:5px; flex-wrap:wrap;">
-        <button class="btn-sm orange" data-inv="${inv}">App Link</button>
-        <button class="btn-sm ${act ? "danger" : "green"}" data-st="${s.staff_id}" data-nx="${act ? "INACTIVE" : "ACTIVE"}">${act ? "Pause" : "Activate"}</button>
-      </td>
-    `;
-    tb.appendChild(tr);
-  });
-
-  tb.querySelectorAll("[data-inv]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(b.getAttribute("data-inv"));
-        b.textContent = "Copied!";
-        setTimeout(() => { b.textContent = "App Link"; }, 1400);
-      } catch (_) {
-        prompt("Staff App Link:", b.getAttribute("data-inv"));
-      }
-    });
-  });
-
-  tb.querySelectorAll("[data-st]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      await apiCall({ action: "admin_toggle_staff", company_id: sess.cid, admin_pin: sess.pin, staff_id: b.getAttribute("data-st"), status: b.getAttribute("data-nx") });
+  grid.innerHTML = html;
+  grid.querySelectorAll("[data-day]").forEach((el) => {
+    el.addEventListener("click", () => {
+      sess.selectedDay = el.getAttribute("data-day");
       loadDash();
     });
   });
 }
 
-function renderCps() {
-  const tb = document.getElementById("cpBody");
-  const grid = document.getElementById("qrGrid");
-  grid.innerHTML = "";
-  if (!sess.cps.length) {
-    tb.innerHTML = `<tr><td colspan="5" class="muted">No checkpoints.</td></tr>`;
+document.getElementById("calPrevBtn").addEventListener("click", () => {
+  sess.calMonth--;
+  if (sess.calMonth < 0) { sess.calMonth = 11; sess.calYear--; }
+  renderCalendar();
+});
+document.getElementById("calNextBtn").addEventListener("click", () => {
+  sess.calMonth++;
+  if (sess.calMonth > 11) { sess.calMonth = 0; sess.calYear++; }
+  renderCalendar();
+});
+
+function renderEmployeesDash() {
+  const box = document.getElementById("empDashList");
+  const q = document.getElementById("globalSearch").value.trim().toLowerCase();
+  const flt = document.getElementById("statusFilter").value;
+
+  const list = sess.employees.filter((e) => {
+    if (flt !== "ALL" && e.shift_state !== flt) return false;
+    if (!q) return true;
+    return `${e.staff_id} ${e.full_name} ${e.role} ${e.status_label}`.toLowerCase().includes(q);
+  });
+
+  if (!list.length) {
+    box.innerHTML = `<div class="card muted">No employees match the current date/filter.</div>`;
     return;
   }
-  tb.innerHTML = "";
-  sess.cps.forEach((c) => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td><strong>${c.checkpoint_id}</strong></td>
-      <td>${c.checkpoint_name}</td>
-      <td><code>${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</code></td>
-      <td>${c.radius_m}m</td>
-      <td><button class="btn-sm danger" data-del="${c.checkpoint_id}">Delete</button></td>
-    `;
-    tb.appendChild(tr);
 
+  box.innerHTML = list.map((e) => `
+    <div class="emp-row">
+      <div class="emp-profile">
+        <div class="avatar">${initials(e.full_name)}</div>
+        <div>
+          <div class="emp-name">${e.full_name} <span class="small muted">(${e.staff_id})</span></div>
+          <div class="emp-role">${e.role}</div>
+        </div>
+      </div>
+      <div>
+        <div class="metric-val">${e.status_label}</div>
+        <div class="metric-lbl">Status</div>
+      </div>
+      <div>
+        <div class="metric-val">${e.working_hours.toFixed(2)} hours</div>
+        <div class="metric-lbl">Working</div>
+      </div>
+      <div>
+        <div class="metric-val">${e.outside_hours.toFixed(2)} hours</div>
+        <div class="metric-lbl">Outside</div>
+      </div>
+      <div style="display:flex; gap:6px; justify-content:flex-end;">
+        ${e.phone ? `<a class="btn-sm green" href="tel:${e.phone}" title="Call ${e.full_name}">&#128222; Call</a>` : ""}
+        ${e.last_selfie && e.last_selfie.startsWith("http") ? `<a class="btn-sm primary" href="${e.last_selfie}" target="_blank" rel="noopener">Photo</a>` : ""}
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderTopWorkers() {
+  const box = document.getElementById("topWorkersList");
+  if (!sess.topWorkers.length) {
+    box.innerHTML = `<div class="small muted">No logged hours for ${sess.selectedDay} yet.</div>`;
+    return;
+  }
+  box.innerHTML = sess.topWorkers.map((w) => `
+    <div class="worker-card">
+      <div class="emp-profile">
+        <div class="avatar" style="width:32px; height:32px; font-size:0.75rem;">${initials(w.full_name)}</div>
+        <div>
+          <div class="emp-name" style="font-size:0.82rem;">${w.full_name}</div>
+          <div class="emp-role" style="font-size:0.7rem;">${w.role}</div>
+        </div>
+      </div>
+      <div class="small" style="font-weight:700; color:#475569;">&#128337; ${w.working_hours} hrs</div>
+    </div>
+  `).join("");
+}
+
+function renderLeaveManager() {
+  const box = document.getElementById("leaveManagerList");
+  if (!sess.leaves.length) {
+    box.innerHTML = `<div class="small muted">No leave records yet.</div>`;
+    return;
+  }
+  box.innerHTML = sess.leaves.slice(0, 6).map((lv) => `
+    <div class="worker-card" style="flex-direction:column; align-items:stretch; gap:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="emp-profile">
+          <div class="avatar" style="width:30px; height:30px; font-size:0.72rem;">${initials(lv.staff_name)}</div>
+          <div>
+            <div class="emp-name" style="font-size:0.8rem;">${lv.staff_name}</div>
+            <div class="emp-role" style="font-size:0.68rem;">${lv.from_date} &rarr; ${lv.to_date}</div>
+          </div>
+        </div>
+        <span class="pill ${lv.status === "APPROVED" ? "green" : (lv.status === "REJECTED" ? "red" : "amber")}">${lv.status}</span>
+      </div>
+      ${lv.status === "PENDING" ? `
+        <div style="display:flex; gap:6px;">
+          <button class="btn-sm green" data-lv="${lv.leave_id}" data-sid="${lv.staff_id}" data-f="${lv.from_date}" data-t="${lv.to_date}" data-r="${lv.reason}" data-st="APPROVED">Approve</button>
+          <button class="btn-sm danger" data-lv="${lv.leave_id}" data-sid="${lv.staff_id}" data-f="${lv.from_date}" data-t="${lv.to_date}" data-r="${lv.reason}" data-st="REJECTED">Reject</button>
+        </div>
+      ` : ""}
+    </div>
+  `).join("");
+
+  box.querySelectorAll("[data-lv]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      await apiCall({
+        action: "admin_upsert_leave",
+        company_id: sess.cid,
+        admin_pin: sess.pin,
+        leave_id: b.getAttribute("data-lv"),
+        staff_id: b.getAttribute("data-sid"),
+        from_date: b.getAttribute("data-f"),
+        to_date: b.getAttribute("data-t"),
+        reason: b.getAttribute("data-r"),
+        status: b.getAttribute("data-st")
+      });
+      loadDash();
+    });
+  });
+}
+
+function renderManageEmployees() {
+  const box = document.getElementById("empManageList");
+  const base = baseUrl();
+  const apiP = encodeURIComponent(getMasterApiUrl());
+  box.innerHTML = sess.employees.map((e) => {
+    const inv = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(e.staff_id)}&api=${apiP}`;
+    return `
+      <div class="emp-row">
+        <div class="emp-profile">
+          <div class="avatar">${initials(e.full_name)}</div>
+          <div>
+            <div class="emp-name">${e.full_name} (${e.staff_id})</div>
+            <div class="emp-role">${e.role} &bull; ${e.phone || "No phone"}</div>
+          </div>
+        </div>
+        <div><span class="pill green">${e.status}</span></div>
+        <div></div>
+        <div></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${e.phone ? `<a class="btn-sm green" href="tel:${e.phone}">Call</a>` : ""}
+          <button class="btn-sm orange" data-inv="${inv}">Copy App Link</button>
+          <button class="btn-sm danger" data-deact="${e.staff_id}">Deactivate</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  box.querySelectorAll("[data-inv]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(b.getAttribute("data-inv")); b.textContent = "Copied!"; setTimeout(() => { b.textContent = "Copy App Link"; }, 1400); }
+      catch (_) { prompt("App Link:", b.getAttribute("data-inv")); }
+    });
+  });
+  box.querySelectorAll("[data-deact]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      if (!confirm("Deactivate staff?")) return;
+      await apiCall({ action: "admin_toggle_staff", company_id: sess.cid, admin_pin: sess.pin, staff_id: b.getAttribute("data-deact"), status: "INACTIVE" });
+      loadDash();
+    });
+  });
+}
+
+function renderCheckpoints() {
+  const list = document.getElementById("cpList");
+  const grid = document.getElementById("qrGrid");
+  grid.innerHTML = "";
+  list.innerHTML = sess.cps.map((c) => `
+    <div class="emp-row">
+      <div><strong>${c.checkpoint_id}</strong><div class="emp-role">${c.checkpoint_name}</div></div>
+      <div><code>${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</code></div>
+      <div>${c.radius_m}m radius</div>
+      <div></div>
+      <div><button class="btn-sm danger" data-delcp="${c.checkpoint_id}">Delete</button></div>
+    </div>
+  `).join("");
+
+  list.querySelectorAll("[data-delcp]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      if (!confirm("Delete checkpoint?")) return;
+      await apiCall({ action: "admin_delete_checkpoint", company_id: sess.cid, admin_pin: sess.pin, checkpoint_id: b.getAttribute("data-delcp") });
+      loadDash();
+    });
+  });
+
+  sess.cps.forEach((c) => {
     const card = document.createElement("div");
     card.className = "qr-card";
     card.innerHTML = `
@@ -226,9 +338,7 @@ function renderCps() {
       <div class="qid">${c.checkpoint_id}</div>
       <div class="qnm">${c.checkpoint_name}</div>
       <div class="qft">Scan within ${c.radius_m}m &bull; Attandance Pro - Shivtrix Enterprises</div>
-      <div class="no-print" style="margin-top:8px;">
-        <button type="button" class="btn-sm primary" data-dlqr="${c.checkpoint_id}">Download QR PNG</button>
-      </div>
+      <div class="no-print" style="margin-top:8px;"><button type="button" class="btn-sm primary" data-dlqr="${c.checkpoint_id}">Download QR PNG</button></div>
     `;
     grid.appendChild(card);
     const cvs = card.querySelector("canvas");
@@ -240,44 +350,103 @@ function renderCps() {
       a.click();
     });
   });
-
-  tb.querySelectorAll("[data-del]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const id = b.getAttribute("data-del");
-      if (!confirm(`Delete ${id}?`)) return;
-      await apiCall({ action: "admin_delete_checkpoint", company_id: sess.cid, admin_pin: sess.pin, checkpoint_id: id });
-      loadDash();
-    });
-  });
 }
 
-async function doLogin(cid, pin) {
+function renderFootage() {
+  const box = document.getElementById("footageGrid");
+  const withPhotos = sess.logs.filter((l) => l.selfie_url && l.selfie_url.startsWith("http")).slice(0, 24);
+  if (!withPhotos.length) {
+    box.innerHTML = `<div class="muted">No selfie footage captured yet.</div>`;
+    return;
+  }
+  box.innerHTML = withPhotos.map((l) => `
+    <div class="footage-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>${l.staff_name || l.staff_id}</strong>
+        <span class="pill blue">${l.punch_type}</span>
+      </div>
+      <div class="small muted">${l.checkpoint_id} (${l.distance_m}m)</div>
+      <div class="small muted" style="margin-bottom:8px;">${l.server_sync_ist}</div>
+      <div style="display:flex; gap:6px;">
+        <a class="btn-sm primary" href="${l.selfie_url}" target="_blank" rel="noopener">View Selfie &#8599;</a>
+        <a class="btn-sm" href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener">GPS Map</a>
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderNotifications() {
+  const box = document.getElementById("notifFeed");
+  if (!sess.alerts.length) {
+    box.innerHTML = `<div class="muted">No notifications yet.</div>`;
+    return;
+  }
+  box.innerHTML = sess.alerts.map((a) => `
+    <div class="emp-row" style="grid-template-columns: auto 1fr auto;">
+      <span class="pill blue">${a.type}</span>
+      <div><strong>${a.target}</strong> — ${a.message}</div>
+      <div class="small muted">${a.time_ist}</div>
+    </div>
+  `).join("");
+}
+
+function renderBackups() {
+  const box = document.getElementById("backupList");
+  if (!sess.backups.length) {
+    box.innerHTML = `<div class="muted">No 7-day CSV backups generated yet.</div>`;
+    return;
+  }
+  box.innerHTML = sess.backups.map((b) => `
+    <div class="emp-row" style="grid-template-columns: 1.5fr 1fr 1fr auto;">
+      <div><strong>${b.csv_name}</strong><div class="small muted">${b.backup_ist}</div></div>
+      <div><span class="pill amber">${b.deleted_count} archived</span></div>
+      <div>${b.kept_count} kept</div>
+      <a class="btn-sm green" href="${b.csv_url}" target="_blank" rel="noopener">Download CSV &#8599;</a>
+    </div>
+  `).join("");
+}
+
+// Event Listeners
+async function login(cid, pin) {
   try {
     await apiCall({ action: "admin_login", company_id: cid, admin_pin: pin });
     sess.cid = cid.trim().toUpperCase();
     sess.pin = pin.trim();
     sessionStorage.setItem("attpro_cid", sess.cid);
     sessionStorage.setItem("attpro_pin", sess.pin);
-    document.getElementById("loginCard").classList.add("hidden");
-    document.getElementById("dashWrap").classList.remove("hidden");
-    ["sheetBtn", "refreshBtn", "logoutBtn"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("shellView").classList.remove("hidden");
     loadDash();
   } catch (e) {
     msg("loginErr", "error", e.message);
   }
 }
 
-document.getElementById("loginBtn").addEventListener("click", () => {
-  doLogin(document.getElementById("inCid").value, document.getElementById("inPin").value);
-});
-document.getElementById("logoutBtn").addEventListener("click", () => {
-  sessionStorage.removeItem("attpro_cid");
-  sessionStorage.removeItem("attpro_pin");
-  location.reload();
-});
+document.getElementById("loginBtn").addEventListener("click", () => login(document.getElementById("inCid").value, document.getElementById("inPin").value));
+document.getElementById("logoutBtn").addEventListener("click", () => { sessionStorage.clear(); location.reload(); });
 document.getElementById("refreshBtn").addEventListener("click", loadDash);
-document.getElementById("logSearch").addEventListener("input", renderLogs);
+document.getElementById("globalSearch").addEventListener("input", renderEmployeesDash);
+document.getElementById("statusFilter").addEventListener("change", renderEmployeesDash);
 document.getElementById("printQrBtn").addEventListener("click", () => window.print());
+
+document.getElementById("toggleLeaveFormBtn").addEventListener("click", () => {
+  document.getElementById("leaveFormBox").classList.toggle("hidden");
+});
+
+document.getElementById("saveLeaveBtn").addEventListener("click", async () => {
+  try {
+    await apiCall({
+      action: "admin_upsert_leave", company_id: sess.cid, admin_pin: sess.pin,
+      staff_id: document.getElementById("lvSid").value.trim(),
+      from_date: document.getElementById("lvFrom").value,
+      to_date: document.getElementById("lvTo").value || document.getElementById("lvFrom").value,
+      reason: document.getElementById("lvReason").value.trim(),
+      status: "APPROVED"
+    });
+    document.getElementById("leaveFormBox").classList.add("hidden");
+    loadDash();
+  } catch (e) { alert(e.message); }
+});
 
 document.getElementById("saveStaffBtn").addEventListener("click", async () => {
   msg("staffMsg", "info", "Saving...");
@@ -290,7 +459,7 @@ document.getElementById("saveStaffBtn").addEventListener("click", async () => {
       phone: document.getElementById("sPhone").value.trim(),
       email: document.getElementById("sEmail").value.trim()
     });
-    msg("staffMsg", "success", "Staff saved!");
+    msg("staffMsg", "success", "Employee saved!");
     ["sId", "sName", "sRole", "sPhone", "sEmail"].forEach((id) => { document.getElementById(id).value = ""; });
     loadDash();
   } catch (e) { msg("staffMsg", "error", e.message); }
@@ -327,6 +496,32 @@ document.getElementById("saveCpBtn").addEventListener("click", async () => {
   } catch (e) { msg("cpMsg", "error", e.message); }
 });
 
+document.getElementById("sendAlertBtn").addEventListener("click", async () => {
+  msg("alertSendMsg", "info", "Sending notification...");
+  try {
+    await apiCall({
+      action: "admin_send_alert", company_id: sess.cid, admin_pin: sess.pin,
+      target_staff: document.getElementById("nTarget").value.trim(),
+      title: document.getElementById("nTitle").value.trim(),
+      message: document.getElementById("nMsg").value.trim()
+    });
+    msg("alertSendMsg", "success", "In-App notification sent!");
+    document.getElementById("nTitle").value = "";
+    document.getElementById("nMsg").value = "";
+    loadDash();
+  } catch (e) { msg("alertSendMsg", "error", e.message); }
+});
+
+document.getElementById("runBackupPruneBtn").addEventListener("click", async () => {
+  if (!confirm("Export logs older than 7 days to CSV in Google Drive and delete those old rows?")) return;
+  msg("backupMsg", "info", "Running 7-day backup & prune...");
+  try {
+    const r = await apiCall({ action: "admin_backup_and_prune", company_id: sess.cid, admin_pin: sess.pin, retention_days: 7 });
+    msg("backupMsg", "success", r.message);
+    loadDash();
+  } catch (e) { msg("backupMsg", "error", e.message); }
+});
+
 function downloadCsv(filename, headers, rows) {
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const csv = [headers.join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
@@ -340,18 +535,19 @@ function downloadCsv(filename, headers, rows) {
 
 document.getElementById("exportPayrollBtn").addEventListener("click", () => {
   downloadCsv(
-    `${sess.cid}_Payroll_Summary.csv`,
-    ["Staff_ID", "Full_Name", "Role", "Live_Status", "Days_Present", "Hours_Worked", "Patrol_Scans", "Compliance_Pct", "Last_Seen"],
-    sess.staffSummary.map((s) => [s.staff_id, s.full_name, s.role, s.live_status, s.days_present, s.hours_worked, s.patrol_scans, s.compliance_pct, s.last_seen])
+    `${sess.cid}_${sess.selectedDay}_Hours.csv`,
+    ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Working_Hours", "Outside_Hours", "Patrols"],
+    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.working_hours, e.outside_hours, e.patrol_count])
   );
 });
 
 document.getElementById("exportLogsBtn").addEventListener("click", () => {
   downloadCsv(
-    `${sess.cid}_Attendance_Logs.csv`,
-    ["Server_IST", "Device_IST", "Record_ID", "Staff_ID", "Name", "Action", "Checkpoint", "Distance_M", "Liveness", "Clock_Audit", "Selfie_URL"],
+    `${sess.cid}_Full_Logs.csv`,
+    ["Server_IST", "Device_IST", "Record_ID", "Staff_ID", "Name", "Action", "Checkpoint", "Distance_M", "Liveness", "Audit", "Selfie_URL"],
     sess.logs.map((r) => [r.server_sync_ist, r.device_ist_time, r.record_id, r.staff_id, r.staff_name, r.punch_type, r.checkpoint_id, r.distance_m, r.liveness_status, r.clock_audit_flag, r.selfie_url])
   );
 });
 
-if (sess.cid && sess.pin) doLogin(sess.cid, sess.pin);
+setInterval(() => { if (sess.cid && sess.pin && !document.hidden) loadDash(); }, 25000);
+if (sess.cid && sess.pin) login(sess.cid, sess.pin);

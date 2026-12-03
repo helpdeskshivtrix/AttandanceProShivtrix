@@ -1,13 +1,12 @@
 {
   "name": "Attandance Pro - Shivtrix Enterprises",
   "short_name": "Attandance Pro",
-  "description": "Fast, minimal B2B Workforce Attendance & Patrol Verification PWA by Shivtrix Enterprises",
-  "start_url": "./client.html",
+  "description": "Enterprise Attendance & Patrol Management (Web, Android APK, Windows EXE & iOS)",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
+  "background_color": "#1e2139",
+  "theme_color": "#1e2139",
   "icons": [
     {
       "src": "./icons/icon-192.png",

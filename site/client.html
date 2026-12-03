@@ -7,44 +7,47 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icons/logo-64.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <meta name="theme-color" content="#070b14" />
+  <meta name="theme-color" content="#1e2139" />
   <link rel="stylesheet" href="./styles.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <script type="module" src="./client.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="./icons/logo-64.png" alt="Logo" class="brand-logo" />
-      <div class="brand-text">
-        <h1 id="cTitle">Attandance Pro</h1>
-        <div class="sub" id="cSub">Shivtrix Enterprises</div>
+  <header class="mob-top">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <img src="./icons/logo-64.png" alt="Logo" style="width:34px; height:34px; border-radius:9px;" />
+      <div>
+        <strong id="cTitle" style="display:block; font-size:0.95rem;">Attandance Pro</strong>
+        <small id="cSub" style="color:#f97316; font-weight:700; font-size:0.65rem;">SHIVTRIX ENTERPRISES</small>
       </div>
     </div>
-    <div class="top-right">
+    <div style="display:flex; align-items:center; gap:6px;">
+      <a href="tel:+918424008055" class="btn-sm green" title="Call Control Room">&#128222; Call</a>
       <span id="netPill" class="pill green">ONLINE</span>
     </div>
   </header>
 
-  <main class="wrap-sm">
-    <section id="authCard" class="card">
+  <main class="mob-wrap">
+    <!-- SIGN IN -->
+    <section id="authCard" class="mob-card">
       <div style="text-align:center; margin-bottom:12px;">
-        <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:62px; height:62px; border-radius:15px;" />
-        <h2 style="margin-top:8px;">Staff Sign-In</h2>
-        <p class="muted" style="margin-bottom:0;">Enter Company ID &amp; Staff ID to start shift</p>
+        <img src="./icons/icon-192.png" alt="Logo" style="width:60px; height:60px; border-radius:14px;" />
+        <h2 style="font-size:1.05rem; margin-top:6px;">Staff Sign-In</h2>
+        <p class="muted" style="font-size:0.8rem;">Enter Company ID &amp; Staff ID</p>
       </div>
       <label class="lbl" for="cCid">Company ID</label>
-      <input type="text" id="cCid" placeholder="CMP-KENDA-01" />
+      <input type="text" id="cCid" placeholder="SHIVTRIX" />
       <label class="lbl" for="cSid">Staff ID</label>
       <input type="text" id="cSid" placeholder="EMP-101" />
-      <button id="cLoginBtn" class="btn orange" type="button">Go Online</button>
+      <button id="cLoginBtn" class="btn primary" type="button">Go Online</button>
       <div id="cAuthMsg" class="alert error hidden"></div>
     </section>
 
-    <section id="staffBar" class="card hidden" style="padding:11px 14px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+    <!-- SHIFT STATUS & LIVE HOURS CARD -->
+    <section id="staffBar" class="mob-card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
         <div>
-          <strong id="pName" style="font-size:0.9rem;">Staff</strong>
+          <strong id="pName" style="font-size:0.92rem;">Staff</strong>
           <div class="small muted" id="pMeta">IST: --:--:--</div>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
@@ -52,13 +55,43 @@
           <button id="cExitBtn" class="btn-sm danger" type="button">Exit</button>
         </div>
       </div>
+      <div class="g2" style="background:var(--page-bg); padding:10px; border-radius:10px;">
+        <div>
+          <div class="small muted">Today's Shift Status</div>
+          <strong id="shiftStateLbl" style="font-size:0.88rem; color:#1e2139;">--</strong>
+        </div>
+        <div>
+          <div class="small muted">Working Hours Today</div>
+          <strong id="workHrsLbl" style="font-size:0.88rem; color:#2563eb;">0.00 hrs</strong>
+        </div>
+      </div>
     </section>
 
-    <section id="scanCard" class="card hidden">
+    <!-- IN-APP NOTIFICATIONS BANNER -->
+    <section id="notifCard" class="mob-card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong style="font-size:0.82rem; color:#1e2139;">&#128276; Control Room Notifications</strong>
+        <button id="toggleLeaveReqBtn" class="btn-sm" type="button">Request Leave</button>
+      </div>
+      <div id="leaveReqBox" class="hidden" style="background:var(--page-bg); padding:10px; border-radius:10px; margin-bottom:8px;">
+        <label class="lbl" for="reqFrom">From Date</label>
+        <input type="date" id="reqFrom" />
+        <label class="lbl" for="reqTo">To Date</label>
+        <input type="date" id="reqTo" />
+        <input type="text" id="reqReason" placeholder="Reason for leave" />
+        <button id="submitLeaveBtn" class="btn primary" type="button">Send Leave Request</button>
+        <div id="leaveReqMsg" class="alert info hidden"></div>
+      </div>
+      <div id="clientNotifList" class="small muted">No new messages.</div>
+    </section>
+
+    <!-- STEP 1: STRICT SHIFT LOCK + QR SCAN -->
+    <section id="scanCard" class="mob-card hidden">
+      <div id="shiftLockAlert" class="alert warn hidden" style="margin-top:0; margin-bottom:10px;"></div>
       <div class="action-pills">
-        <button class="act-btn active" data-p="CHECK_IN" type="button">&#128994; SHIFT IN</button>
-        <button class="act-btn" data-p="PATROL" type="button">&#128309; PATROL</button>
-        <button class="act-btn" data-p="CHECK_OUT" type="button">&#128308; SHIFT OUT</button>
+        <button id="btnCheckIn" class="act-btn active" data-p="CHECK_IN" type="button">&#128994; SHIFT IN</button>
+        <button id="btnPatrol" class="act-btn" data-p="PATROL" type="button">&#128309; PATROL</button>
+        <button id="btnCheckOut" class="act-btn" data-p="CHECK_OUT" type="button">&#128308; SHIFT OUT</button>
       </div>
       <div id="qrBox" class="qr-box"></div>
       <button id="startQrBtn" class="btn primary" type="button">Scan Gate QR</button>
@@ -69,33 +102,24 @@
       <button id="scanPhotoBtn" class="btn ghost" type="button">Scan QR from Camera Photo</button>
       <input type="file" id="qrFileInput" accept="image/*" capture="environment" class="hidden" />
       <div id="qrMsg" class="alert info hidden"></div>
-
-      <div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--border);">
-        <label style="display:flex; align-items:center; gap:7px; font-size:0.74rem; color:var(--muted); cursor:pointer;">
-          <input type="checkbox" id="demoChk" style="width:auto; margin:0;" />
-          <span>Desk Test Mode</span>
-        </label>
-        <div id="demoBox" class="hidden" style="margin-top:8px;">
-          <select id="demoSel"></select>
-          <button id="demoGoBtn" class="btn ghost" type="button">Simulate Scan</button>
-        </div>
-      </div>
     </section>
 
-    <section id="gpsCard" class="card hidden">
-      <h2>GPS Geofence Check</h2>
-      <p class="muted">Within <strong id="radLbl">40</strong>m of <strong id="cpLbl">--</strong></p>
+    <!-- STEP 2: GPS GEOFENCE -->
+    <section id="gpsCard" class="mob-card hidden">
+      <h2 style="font-size:1rem; margin-bottom:4px;">GPS Geofence Check</h2>
+      <p class="muted" style="font-size:0.82rem; margin-bottom:8px;">Within <strong id="radLbl">40</strong>m of <strong id="cpLbl">--</strong></p>
       <div class="g2" style="margin-bottom:8px;">
-        <div class="kpi" style="text-align:center;"><div class="k-lbl">Distance</div><div class="k-val blue" id="dVal">--</div></div>
-        <div class="kpi" style="text-align:center;"><div class="k-lbl">Accuracy</div><div class="k-val" id="aVal">--</div></div>
+        <div style="background:var(--page-bg); padding:10px; border-radius:10px; text-align:center;"><div class="small muted">Distance</div><strong id="dVal" style="font-size:1.2rem; color:#2563eb;">--</strong></div>
+        <div style="background:var(--page-bg); padding:10px; border-radius:10px; text-align:center;"><div class="small muted">Accuracy</div><strong id="aVal" style="font-size:1.2rem;">--</strong></div>
       </div>
       <div id="gpsMsg" class="alert info">Acquiring GPS...</div>
       <button id="retryGpsBtn" class="btn ghost hidden" type="button">Retry GPS</button>
       <button id="backQrBtn" class="btn ghost" type="button">Back</button>
     </section>
 
-    <section id="blinkCard" class="card hidden">
-      <h2>Blink Twice to Verify</h2>
+    <!-- STEP 3: BLINK SELFIE -->
+    <section id="blinkCard" class="mob-card hidden">
+      <h2 style="font-size:1rem; margin-bottom:6px;">Blink Twice to Verify</h2>
       <div class="cam-box">
         <video id="sVid" autoplay playsinline muted></video>
         <canvas id="sCan" class="hidden"></canvas>
@@ -106,20 +130,13 @@
       <button id="cancelBlinkBtn" class="btn ghost" type="button">Cancel</button>
     </section>
 
-    <section id="doneCard" class="card hidden">
-      <h2>Punch Logged</h2>
-      <div id="doneSummary" class="alert info" style="background:var(--bg); color:#fff;"></div>
+    <!-- STEP 4: LOGGED -->
+    <section id="doneCard" class="mob-card hidden">
+      <h2 style="font-size:1rem; margin-bottom:6px;">Punch Logged</h2>
+      <div id="doneSummary" class="alert info"></div>
       <div id="syncMsg" class="alert info">Syncing...</div>
       <button id="syncBtn" class="btn green" type="button">Sync Now</button>
-      <button id="nextBtn" class="btn primary" type="button">Scan Next</button>
-    </section>
-
-    <section id="histCard" class="card hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <h3 style="margin-bottom:0;">Recent Punches</h3>
-        <button id="refHistBtn" class="btn-sm" type="button">Refresh</button>
-      </div>
-      <div id="histList" class="small muted">No punches yet.</div>
+      <button id="nextBtn" class="btn primary" type="button">Done</button>
     </section>
   </main>
 </body>

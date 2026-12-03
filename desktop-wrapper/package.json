@@ -1,0 +1,26 @@
+{
+  "name": "attandance-pro-desktop",
+  "version": "7.0.0",
+  "description": "Attandance Pro - Shivtrix Enterprises Windows EXE Admin Server",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build-exe": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "in.co.shivtrix.attandancepro.desktop",
+    "productName": "Attandance Pro - Shivtrix Enterprises",
+    "files": [
+      "main.js",
+      "../site/**/*"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "../site/icons/icon-512.png"
+    }
+  }
+}

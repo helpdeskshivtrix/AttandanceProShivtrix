@@ -3,177 +3,268 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Business Admin — Attandance Pro - Shivtrix Enterprises</title>
+  <title>Attendance Dashboard — Attandance Pro - Shivtrix Enterprises</title>
   <link rel="icon" type="image/png" href="./icons/logo-64.png" />
   <link rel="stylesheet" href="./styles.css" />
   <script type="module" src="./admin.js"></script>
 </head>
 <body>
-  <header class="topbar no-print">
-    <a href="./index.html" class="brand">
-      <img src="./icons/logo-64.png" alt="Logo" class="brand-logo" />
-      <div class="brand-text">
-        <h1 id="admTitle">Attandance Pro</h1>
-        <div class="sub" id="admSub">Business Admin</div>
+  <!-- LOGIN SCREEN -->
+  <div id="loginView" style="max-width:410px; margin:60px auto; padding:0 16px;">
+    <div class="card">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+        <img src="./icons/logo-64.png" alt="Logo" style="width:40px; height:40px; border-radius:10px;" />
+        <div>
+          <strong style="font-size:1.05rem; display:block;">Attandance Pro</strong>
+          <small style="color:#f97316; font-weight:700;">SHIVTRIX ENTERPRISES</small>
+        </div>
       </div>
-    </a>
-    <div class="top-right">
-      <a id="sheetBtn" href="#" target="_blank" rel="noopener" class="btn-sm green hidden">Sheet &#8599;</a>
-      <button id="refreshBtn" class="btn-sm primary hidden" type="button">Refresh</button>
-      <button id="logoutBtn" class="btn-sm danger hidden" type="button">Exit</button>
-    </div>
-  </header>
-
-  <main class="wrap-lg">
-    <section id="loginCard" class="card no-print" style="max-width:420px; margin:24px auto; width:100%;">
-      <h2>Business Admin Sign-In</h2>
-      <p class="muted">Enter your unique <strong>Company ID</strong> and <strong>Admin PIN</strong>.</p>
+      <h2 style="font-size:1.1rem; margin-bottom:4px;">Business Admin Sign-In</h2>
+      <p class="muted" style="font-size:0.83rem; margin-bottom:12px;">Enter your unique Company ID and Admin PIN.</p>
       <label class="lbl" for="inCid">Company ID</label>
-      <input type="text" id="inCid" placeholder="CMP-KENDA-01" />
+      <input type="text" id="inCid" placeholder="SHIVTRIX" />
       <label class="lbl" for="inPin">Admin PIN</label>
       <input type="password" id="inPin" placeholder="Enter PIN" />
-      <button id="loginBtn" class="btn primary" type="button">Open Live Dashboard</button>
+      <button id="loginBtn" class="btn primary" type="button">Sign In to Dashboard</button>
       <div id="loginErr" class="alert error hidden"></div>
-    </section>
+    </div>
+  </div>
 
-    <div id="dashWrap" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
-      <!-- 5 EXECUTIVE KPI TILES -->
-      <div class="g5 no-print">
-        <div class="kpi">
-          <div class="k-lbl">On-Duty Now</div>
-          <div class="k-val green" id="kOnDuty">0</div>
-          <div class="k-sub" id="kPresentSub">0 / 0 present</div>
-        </div>
-        <div class="kpi">
-          <div class="k-lbl">Attendance Rate</div>
-          <div class="k-val blue" id="kAttRate">0%</div>
-          <div class="k-sub" id="kAbsSub">0% absent today</div>
-        </div>
-        <div class="kpi">
-          <div class="k-lbl">Today's Punches</div>
-          <div class="k-val" id="kPunches">0</div>
-          <div class="k-sub" id="kSitesSub">0 checkpoints</div>
-        </div>
-        <div class="kpi">
-          <div class="k-lbl">Liveness Proof</div>
-          <div class="k-val orange" id="kLiveRate">100%</div>
-          <div class="k-sub">AI blink verified</div>
-        </div>
-        <div class="kpi">
-          <div class="k-lbl">Audit Alerts</div>
-          <div class="k-val red" id="kAlerts">0</div>
-          <div class="k-sub">Low-light / tamper</div>
-        </div>
-      </div>
-
-      <div class="tabs no-print">
-        <button class="tab active" data-tab="tAnalytics" type="button">Analytics &amp; Payroll</button>
-        <button class="tab" data-tab="tLive" type="button">Live Feed</button>
-        <button class="tab" data-tab="tStaff" type="button">Staff IDs</button>
-        <button class="tab" data-tab="tSites" type="button">Sites &amp; QR Print</button>
-      </div>
-
-      <!-- TAB 1: WORKFORCE ANALYTICS & PAYROLL -->
-      <section id="tAnalytics" class="no-print" style="display:flex; flex-direction:column; gap:14px;">
-        <div class="g2">
-          <div class="card">
-            <h3>7-Day Attendance &amp; Patrol Trend</h3>
-            <div id="trendChart" class="bar-chart"></div>
-          </div>
-          <div class="card">
-            <h3>Checkpoint Coverage &amp; Utilization</h3>
-            <div id="coverageBars"></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <h3 style="margin-bottom:0;">Staff Attendance, Hours &amp; Compliance Summary</h3>
-            <button id="exportPayrollBtn" class="btn-sm green" type="button">Export Payroll CSV</button>
-          </div>
-          <div class="tbl-wrap">
-            <table>
-              <thead>
-                <tr><th>Staff ID</th><th>Name &amp; Role</th><th>Live Status</th><th>Days Present</th><th>Hours Worked</th><th>Patrols</th><th>Compliance</th></tr>
-              </thead>
-              <tbody id="payrollBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 2: LIVE FEED -->
-      <section id="tLive" class="card hidden no-print">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+  <!-- 3-COLUMN ENTERPRISE DASHBOARD -->
+  <div id="shellView" class="app-shell hidden">
+    <!-- LEFT INDIGO SIDEBAR -->
+    <aside class="sidebar no-print">
+      <div>
+        <a href="./index.html" class="sb-brand">
+          <img src="./icons/logo-64.png" alt="Logo" />
           <div>
-            <h3 style="margin-bottom:2px;">Live Attendance Stream</h3>
-            <div class="small muted" id="syncTimeLbl">--</div>
+            <strong>Attandance Pro</strong>
+            <small id="sbCompTag">SHIVTRIX</small>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <input type="text" id="logSearch" placeholder="Search staff, gate..." style="width:190px; margin-bottom:0;" />
-            <button id="exportLogsBtn" class="btn-sm green" type="button">Export Logs CSV</button>
+        </a>
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="vDashboard" type="button"><span class="nav-ico">&#9638;</span><span class="lbl-txt">Dashboard</span></button>
+          <button class="nav-item" data-view="vEmployees" type="button"><span class="nav-ico">&#128101;</span><span class="lbl-txt">Employees</span></button>
+          <button class="nav-item" data-view="vSettings" type="button"><span class="nav-ico">&#9881;</span><span class="lbl-txt">Settings &amp; QR</span></button>
+          <button class="nav-item" data-view="vReports" type="button"><span class="nav-ico">&#128202;</span><span class="lbl-txt">Reports &amp; Backup</span></button>
+          <button class="nav-item" data-view="vFootage" type="button"><span class="nav-ico">&#128247;</span><span class="lbl-txt">Footage</span></button>
+          <button class="nav-item" data-view="vNotifications" type="button"><span class="nav-ico">&#128276;</span><span class="lbl-txt">Notifications</span></button>
+        </nav>
+      </div>
+      <div class="sidebar-bottom">
+        <a id="sheetLinkBtn" href="#" target="_blank" rel="noopener" class="signout-btn" style="text-decoration:none; margin-bottom:8px;">&#128196; Open Google Sheet</a>
+        <button id="logoutBtn" class="signout-btn" type="button">&#9211; Sign Out</button>
+      </div>
+    </aside>
+
+    <!-- CENTER WORKSPACE -->
+    <main class="main-pane">
+      <div class="top-header no-print">
+        <div>
+          <h1 id="pageTitle">Attendance Dashboard</h1>
+          <div class="small muted" id="subDateLbl">Live IST: --</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <div class="search-pill">
+            <input type="text" id="globalSearch" placeholder="Search here" />
+            <span>&#128269;</span>
+          </div>
+          <button id="refreshBtn" class="btn-sm primary" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <!-- VIEW 1: ATTENDANCE DASHBOARD (MATCHING SCREENSHOT) -->
+      <section id="vDashboard" style="display:flex; flex-direction:column; gap:18px;">
+        <!-- 2x2 Pastel Cards with Circular Progress Rings -->
+        <div class="kpi-grid-2x2">
+          <div class="pastel-card peach">
+            <div>
+              <div class="p-title">Total no of<br/>Employees</div>
+              <div class="p-num" id="kTotal">0</div>
+            </div>
+            <div class="ring-wrap">
+              <svg viewBox="0 0 62 62">
+                <circle cx="31" cy="31" r="25" fill="none" stroke="#e5d5cc" stroke-width="4" />
+                <circle id="ringTotal" cx="31" cy="31" r="25" fill="none" stroke="#1e2139" stroke-width="4" stroke-dasharray="157" stroke-dashoffset="0" stroke-linecap="round" />
+              </svg>
+              <div class="ring-pct" id="pctTotal">100%</div>
+            </div>
+          </div>
+
+          <div class="pastel-card mint">
+            <div>
+              <div class="p-title">Employees<br/>Inside</div>
+              <div class="p-num" id="kInside">0</div>
+            </div>
+            <div class="ring-wrap">
+              <svg viewBox="0 0 62 62">
+                <circle cx="31" cy="31" r="25" fill="none" stroke="#cde5d5" stroke-width="4" />
+                <circle id="ringInside" cx="31" cy="31" r="25" fill="none" stroke="#1e2139" stroke-width="4" stroke-dasharray="157" stroke-dashoffset="157" stroke-linecap="round" />
+              </svg>
+              <div class="ring-pct" id="pctInside">0%</div>
+            </div>
+          </div>
+
+          <div class="pastel-card sky">
+            <div>
+              <div class="p-title">Employees<br/>Outside</div>
+              <div class="p-num" id="kOutside">0</div>
+            </div>
+            <div class="ring-wrap">
+              <svg viewBox="0 0 62 62">
+                <circle cx="31" cy="31" r="25" fill="none" stroke="#cde0ec" stroke-width="4" />
+                <circle id="ringOutside" cx="31" cy="31" r="25" fill="none" stroke="#1e2139" stroke-width="4" stroke-dasharray="157" stroke-dashoffset="157" stroke-linecap="round" />
+              </svg>
+              <div class="ring-pct" id="pctOutside">0%</div>
+            </div>
+          </div>
+
+          <div class="pastel-card gray">
+            <div>
+              <div class="p-title">Employees<br/>On Leave</div>
+              <div class="p-num" id="kLeave">0</div>
+            </div>
+            <div class="ring-wrap">
+              <svg viewBox="0 0 62 62">
+                <circle cx="31" cy="31" r="25" fill="none" stroke="#dcdfe6" stroke-width="4" />
+                <circle id="ringLeave" cx="31" cy="31" r="25" fill="none" stroke="#1e2139" stroke-width="4" stroke-dasharray="157" stroke-dashoffset="157" stroke-linecap="round" />
+              </svg>
+              <div class="ring-pct" id="pctLeave">0%</div>
+            </div>
           </div>
         </div>
-        <div class="tbl-wrap">
-          <table>
-            <thead>
-              <tr><th>IST Time</th><th>Staff</th><th>Action</th><th>Checkpoint</th><th>Audit</th><th>Proof</th></tr>
-            </thead>
-            <tbody id="logsBody"></tbody>
-          </table>
+
+        <!-- Employees Lists - All -->
+        <div class="section-head">
+          <h2>Employees Lists - All</h2>
+          <select id="statusFilter" style="width:155px; margin-bottom:0; padding:6px 10px;">
+            <option value="ALL">Filter: All</option>
+            <option value="INSIDE">Inside (Working)</option>
+            <option value="OUTSIDE">Outside / Not In</option>
+            <option value="COMPLETED">Shift Completed</option>
+            <option value="ON_LEAVE">On Leave</option>
+          </select>
         </div>
+
+        <div id="empDashList" class="emp-list"></div>
       </section>
 
-      <!-- TAB 3: STAFF DIRECTORY -->
-      <section id="tStaff" class="card hidden no-print">
-        <h3>Register Staff Member</h3>
+      <!-- VIEW 2: EMPLOYEES DIRECTORY -->
+      <section id="vEmployees" class="card hidden">
+        <h3>Register / Manage Employees</h3>
         <div class="g3">
-          <div><label class="lbl" for="sId">Staff ID</label><input type="text" id="sId" placeholder="EMP-102" /></div>
+          <div><label class="lbl" for="sId">Unique Staff ID</label><input type="text" id="sId" placeholder="EMP-102" /></div>
           <div><label class="lbl" for="sName">Full Name</label><input type="text" id="sName" placeholder="Amit Kumar" /></div>
-          <div><label class="lbl" for="sRole">Role</label><input type="text" id="sRole" placeholder="Security Guard" /></div>
-          <div><label class="lbl" for="sPhone">Phone</label><input type="text" id="sPhone" placeholder="+91 98..." /></div>
+          <div><label class="lbl" for="sRole">Designation / Role</label><input type="text" id="sRole" placeholder="Security Guard" /></div>
+          <div><label class="lbl" for="sPhone">Phone (For Call / WhatsApp)</label><input type="text" id="sPhone" placeholder="+91 98..." /></div>
           <div><label class="lbl" for="sEmail">Email</label><input type="email" id="sEmail" placeholder="staff@gmail.com" /></div>
-          <div style="display:flex; align-items:flex-end;"><button id="saveStaffBtn" class="btn primary" style="margin-bottom:10px;" type="button">+ Save Staff</button></div>
+          <div style="display:flex; align-items:flex-end;"><button id="saveStaffBtn" class="btn primary" style="margin-bottom:10px;" type="button">+ Save Employee</button></div>
         </div>
         <div id="staffMsg" class="alert info hidden"></div>
-        <div class="tbl-wrap" style="margin-top:12px;">
-          <table>
-            <thead><tr><th>Staff ID</th><th>Name &amp; Role</th><th>Contact</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody id="staffBody"></tbody>
-          </table>
-        </div>
+        <div id="empManageList" class="emp-list" style="margin-top:14px;"></div>
       </section>
 
-      <!-- TAB 4: SITES & QR PRINT -->
-      <section id="tSites" class="card hidden">
+      <!-- VIEW 3: SETTINGS & QR CHECKPOINTS -->
+      <section id="vSettings" class="card hidden">
         <div class="no-print">
-          <h3>Add Site Checkpoint</h3>
+          <h3>Site Checkpoints &amp; Geofence Settings</h3>
           <div class="g3">
             <div><label class="lbl" for="cpId">Checkpoint ID</label><input type="text" id="cpId" placeholder="GATE_01" /></div>
             <div><label class="lbl" for="cpName">Site Name</label><input type="text" id="cpName" placeholder="Main Gate" /></div>
-            <div><label class="lbl" for="cpRad">Radius (m)</label><input type="number" id="cpRad" value="40" /></div>
-            <div><label class="lbl" for="cpLat">Latitude</label><input type="number" step="any" id="cpLat" placeholder="23.688900" /></div>
-            <div><label class="lbl" for="cpLng">Longitude</label><input type="number" step="any" id="cpLng" placeholder="86.966100" /></div>
+            <div><label class="lbl" for="cpRad">Geofence Radius (m)</label><input type="number" id="cpRad" value="40" /></div>
+            <div><label class="lbl" for="cpLat">Latitude</label><input type="number" step="any" id="cpLat" placeholder="23.665900" /></div>
+            <div><label class="lbl" for="cpLng">Longitude</label><input type="number" step="any" id="cpLng" placeholder="87.164100" /></div>
             <div style="display:flex; gap:6px; align-items:flex-end; margin-bottom:10px;">
               <button id="gpsCapBtn" class="btn ghost" type="button">&#128205; GPS</button>
               <button id="saveCpBtn" class="btn primary" type="button">+ Save</button>
             </div>
           </div>
           <div id="cpMsg" class="alert info hidden"></div>
-          <div class="tbl-wrap" style="margin-top:12px;">
-            <table>
-              <thead><tr><th>ID</th><th>Site Name</th><th>Coords</th><th>Radius</th><th>Action</th></tr></thead>
-              <tbody id="cpBody"></tbody>
-            </table>
-          </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px;">
-            <h3 style="margin-bottom:0;">A4 Monochrome QR Stickers</h3>
+          <div id="cpList" class="emp-list" style="margin-top:12px;"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:18px;">
+            <h3 style="margin-bottom:0;">Printable A4 QR Stickers</h3>
             <button id="printQrBtn" class="btn-sm orange" type="button">Print A4 Sheet</button>
           </div>
         </div>
-        <div id="qrGrid" class="qr-grid print-area"></div>
+        <div id="qrGrid" class="qr-grid"></div>
       </section>
-    </div>
-  </main>
+
+      <!-- VIEW 4: REPORTS & 7-DAY BACKUP -->
+      <section id="vReports" class="card hidden">
+        <h3>Reports &amp; 7-Day Auto-Backup CSV Rotation</h3>
+        <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Export full CSV reports anytime, or archive logs older than 7 days to Google Drive CSV and prune old rows so your sheet never hits limits.</p>
+        <div class="g3" style="margin-bottom:14px;">
+          <button id="exportPayrollBtn" class="btn green" type="button">Download Daily Hours CSV</button>
+          <button id="exportLogsBtn" class="btn primary" type="button">Download Full Punch CSV</button>
+          <button id="runBackupPruneBtn" class="btn orange" type="button">7-Day Backup CSV &amp; Prune</button>
+        </div>
+        <div id="backupMsg" class="alert info hidden"></div>
+        <h3 style="margin-top:16px;">Backup CSV Archives</h3>
+        <div id="backupList" class="emp-list"></div>
+      </section>
+
+      <!-- VIEW 5: LIVE FOOTAGE (SELFIE & GPS EVIDENCE) -->
+      <section id="vFootage" class="card hidden">
+        <h3>Live Selfie &amp; Patrol Footage</h3>
+        <div id="footageGrid" class="footage-grid"></div>
+      </section>
+
+      <!-- VIEW 6: IN-APP NOTIFICATIONS & CALL DISPATCH -->
+      <section id="vNotifications" class="card hidden">
+        <h3>Send In-App Notification to Staff</h3>
+        <div class="g3">
+          <div>
+            <label class="lbl" for="nTarget">Recipient Staff ID (or ALL)</label>
+            <input type="text" id="nTarget" value="ALL" placeholder="ALL or EMP-101" />
+          </div>
+          <div>
+            <label class="lbl" for="nTitle">Alert Title</label>
+            <input type="text" id="nTitle" placeholder="Shift Briefing" />
+          </div>
+          <div>
+            <label class="lbl" for="nMsg">Message</label>
+            <input type="text" id="nMsg" placeholder="Report to Main Gate at 08:00 AM" />
+          </div>
+        </div>
+        <button id="sendAlertBtn" class="btn primary" type="button">Broadcast In-App Notification</button>
+        <div id="alertSendMsg" class="alert info hidden"></div>
+
+        <h3 style="margin-top:18px;">Live Activity &amp; Alert Feed</h3>
+        <div id="notifFeed" class="emp-list"></div>
+      </section>
+    </main>
+
+    <!-- RIGHT RAIL: CALENDAR + TOP WORKERS + LEAVE MANAGER (MATCHING SCREENSHOT) -->
+    <aside class="right-rail no-print">
+      <div>
+        <div class="cal-head">
+          <button id="calPrevBtn" class="cal-nav" type="button">&lt;</button>
+          <span id="calMonthLbl">December 2026</span>
+          <button id="calNextBtn" class="cal-nav" type="button">&gt;</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div>
+        <div class="rail-title">Top Workers</div>
+        <div id="topWorkersList"></div>
+      </div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div class="rail-title" style="margin-bottom:0;">Leave Manager</div>
+          <button id="toggleLeaveFormBtn" class="btn-sm primary" type="button">+ Leave</button>
+        </div>
+        <div id="leaveFormBox" class="hidden" style="background:var(--page-bg); padding:10px; border-radius:10px; margin-bottom:10px;">
+          <input type="text" id="lvSid" placeholder="Staff ID (e.g. EMP-101)" />
+          <input type="date" id="lvFrom" />
+          <input type="date" id="lvTo" />
+          <input type="text" id="lvReason" placeholder="Reason (Sick / Casual)" />
+          <button id="saveLeaveBtn" class="btn green" type="button">Approve Leave</button>
+        </div>
+        <div id="leaveManagerList"></div>
+      </div>
+    </aside>
+  </div>
 </body>
 </html>
