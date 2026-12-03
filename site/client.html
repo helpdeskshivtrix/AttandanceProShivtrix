@@ -62,7 +62,12 @@
       </div>
       <div id="qrBox" class="qr-box"></div>
       <button id="startQrBtn" class="btn primary" type="button">Scan Gate QR</button>
-      <button id="stopQrBtn" class="btn ghost hidden" type="button">Stop Camera</button>
+      <div id="qrCamControls" class="g2 hidden" style="margin-top:4px;">
+        <button id="switchCamBtn" class="btn ghost" type="button">Switch Lens</button>
+        <button id="stopQrBtn" class="btn ghost" type="button">Stop Camera</button>
+      </div>
+      <button id="scanPhotoBtn" class="btn ghost" type="button">Scan QR from Camera Photo</button>
+      <input type="file" id="qrFileInput" accept="image/*" capture="environment" class="hidden" />
       <div id="qrMsg" class="alert info hidden"></div>
 
       <div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--border);">

@@ -1,19 +1,18 @@
 /**
  * ============================================================================
- * ATTANDANCE PRO - SHIVTRIX ENTERPRISES (B2B SaaS Server Engine v5.0)
+ * ATTANDANCE PRO - SHIVTRIX ENTERPRISES (B2B SaaS Server Engine v5.3)
  * ============================================================================
- * Multi-Tenant Architecture:
- *  - Master Registry Sheet (yours) tracks all B2B Buyer Companies.
- *  - Each Buyer Company has their OWN Google Sheet (Attendance_Logs, Staff_Directory, Checkpoints).
- *  - Computes live Workforce Analytics (Attendance Rate, Absenteeism Rate,
- *    7-Day Trend, Checkpoint Coverage, Staff Hours Worked & Compliance Score).
+ * Fixes in v5.3:
+ *  - Uses getDisplayValues() + Date-object normalization so Google Sheets auto-parsed
+ *    timestamps never break "Today's Punches", "On-Duty Now", or "Attendance Rate".
+ *  - Normalizes numeric Staff IDs (e.g. "44", "60") cleanly across sheets and queries.
+ *  - Supports overnight shifts (e.g. 22:00 check-in -> 06:00 next morning still shows
+ *    staff as ON_DUTY until CHECK_OUT).
+ *  - Also supports device_ist_time fallback if server_sync_ist date differs slightly.
  *
- * SETUP (2 MINUTES):
- *  1. Open your Master Google Sheet > Extensions > Apps Script.
- *  2. Paste this file, optionally change SUPER_ADMIN_KEY, and Save.
- *  3. Run "initMasterSaaS" once from the toolbar to authorize Sheet + Drive.
- *  4. Deploy > New Deployment > Web App (Execute as: Me, Access: Anyone).
- *  5. Paste the /exec URL into site/config.js (MASTER_API_URL).
+ * DEPLOYMENT:
+ *  1. Open Master Sheet > Extensions > Apps Script > paste this file > Save.
+ *  2. Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy.
  */
 
 const MASTER_REGISTRY_SHEET_ID = "13vREoYjQRxlUJZq68KsxkVY2-XfiO0c4FLXOEz58D6g";
@@ -32,7 +31,7 @@ function initMasterSaaS() {
   const tab = getTenantsSheet_();
   const rootFolder = getOrCreateFolder_(null, ROOT_DRIVE_FOLDER);
   Logger.log(
-    "Attandance Pro Ready | Registry: " + tab.getParent().getName() +
+    "Attandance Pro v5.3 Ready | Registry: " + tab.getParent().getName() +
     " | Tab: " + tab.getName() +
     " | Drive: " + rootFolder.getName()
   );
@@ -41,7 +40,7 @@ function initMasterSaaS() {
 function doGet() {
   return jsonOut_({
     status: "ok",
-    service: "Attandance Pro - Shivtrix Enterprises (v5.0)",
+    service: "Attandance Pro - Shivtrix Enterprises (v5.3)",
     server_ist: formatIST_(new Date())
   });
 }
@@ -130,7 +129,7 @@ function handleSuperUpsertTenant_(req) {
   const lastRow = sheet.getLastRow();
   let foundRow = -1;
   if (lastRow > 1) {
-    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat().map(normalizeId_);
     const idx = ids.indexOf(companyId);
     if (idx !== -1) foundRow = idx + 2;
   }
@@ -161,7 +160,7 @@ function handleSuperToggleStatus_(req) {
   const sheet = getTenantsSheet_();
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat().map(normalizeId_);
     const idx = ids.indexOf(companyId);
     if (idx !== -1) {
       sheet.getRange(idx + 2, 6).setValue(newStatus);
@@ -172,7 +171,7 @@ function handleSuperToggleStatus_(req) {
 }
 
 // ==========================================
-// BUSINESS ADMIN (BUYER) HANDLERS + ANALYTICS
+// BUSINESS ADMIN (BUYER) HANDLERS + ACCURATE ANALYTICS
 // ==========================================
 function authenticateAdmin_(req) {
   const companyId = normalizeId_(req.company_id);
@@ -180,7 +179,7 @@ function authenticateAdmin_(req) {
   const tenant = findTenant_(companyId);
   if (!tenant) throw new Error("Company ID '" + companyId + "' not found.");
   if (tenant.status !== "ACTIVE") throw new Error("Account is " + tenant.status + ". Contact Shivtrix Helpdesk.");
-  if (String(tenant.admin_pin) !== adminPin) throw new Error("Incorrect Admin PIN.");
+  if (String(tenant.admin_pin).trim() !== adminPin) throw new Error("Incorrect Admin PIN.");
   return tenant;
 }
 
@@ -209,22 +208,52 @@ function handleAdminGetDashboard_(req) {
   const logs = readRecentLogs_(ss, 500);
 
   const now = new Date();
-  const todayStr = Utilities.formatDate(now, "Asia/Kolkata", "dd/MM/yyyy");
+  const nowMs = now.getTime();
+  const todayKey = Utilities.formatDate(now, "Asia/Kolkata", "yyyy-MM-dd");
   const activeStaff = staff.filter(function(s) { return s.status === "ACTIVE"; });
-  const todayLogs = logs.filter(function(r) { return String(r.server_sync_ist || "").indexOf(todayStr) === 0; });
+  const activeStaffIds = {};
+  activeStaff.forEach(function(s) { activeStaffIds[s.staff_id] = true; });
 
-  const latestToday = {};
-  todayLogs.forEach(function(r) { latestToday[r.staff_id] = r; });
-
-  let onDutyCount = 0;
-  Object.keys(latestToday).forEach(function(sid) {
-    const pt = String(latestToday[sid].punch_type || "").toUpperCase();
-    if (pt === "CHECK_IN" || pt === "PATROL") onDutyCount++;
+  // Match logs from today in IST (using parsed epoch -> IST yyyy-MM-dd so any sheet format works!)
+  const todayLogs = logs.filter(function(r) {
+    return r.ist_day_key === todayKey;
   });
 
-  const presentTodayCount = Object.keys(latestToday).length;
+  // Track latest punch per staff today AND latest overall punch within 18 hours (for night shifts)
+  const latestTodayByStaff = {};
+  todayLogs.forEach(function(r) {
+    latestTodayByStaff[r.staff_id] = r;
+  });
+
+  const latestOverallByStaff = {};
+  logs.forEach(function(r) {
+    latestOverallByStaff[r.staff_id] = r;
+  });
+
+  let onDutyCount = 0;
+  let presentTodayCount = 0;
+
+  activeStaff.forEach(function(s) {
+    const sid = s.staff_id;
+    const todayRec = latestTodayByStaff[sid];
+    const lastRec = latestOverallByStaff[sid];
+
+    if (todayRec) {
+      presentTodayCount++;
+    }
+
+    // Staff is ON_DUTY if their latest punch today is CHECK_IN/PATROL,
+    // OR they checked in within the last 18 hours (night shift) and haven't checked out yet.
+    if (todayRec) {
+      if (todayRec.punch_type !== "CHECK_OUT") onDutyCount++;
+    } else if (lastRec && lastRec.punch_type !== "CHECK_OUT" && lastRec.epoch_ms && (nowMs - lastRec.epoch_ms) <= 18 * 3600000) {
+      onDutyCount++;
+      presentTodayCount++; // Count active night-shift worker as present on duty
+    }
+  });
+
   const activeCount = activeStaff.length;
-  const attendanceRate = activeCount > 0 ? Math.round((presentTodayCount / activeCount) * 100) : 0;
+  const attendanceRate = activeCount > 0 ? Math.min(100, Math.round((presentTodayCount / activeCount) * 100)) : 0;
   const absenteeismRate = activeCount > 0 ? Math.max(0, 100 - attendanceRate) : 0;
 
   const totalLogs = logs.length;
@@ -238,10 +267,10 @@ function handleAdminGetDashboard_(req) {
   // 7-Day Attendance & Patrol Trend
   const trend7d = [];
   for (var d = 6; d >= 0; d--) {
-    var dt = new Date(now.getTime() - d * 86400000);
-    var dKey = Utilities.formatDate(dt, "Asia/Kolkata", "dd/MM/yyyy");
+    var dt = new Date(nowMs - d * 86400000);
+    var dKey = Utilities.formatDate(dt, "Asia/Kolkata", "yyyy-MM-dd");
     var label = Utilities.formatDate(dt, "Asia/Kolkata", "dd MMM");
-    var dayRows = logs.filter(function(r) { return String(r.server_sync_ist || "").indexOf(dKey) === 0; });
+    var dayRows = logs.filter(function(r) { return r.ist_day_key === dKey; });
     var uniqueStaff = {};
     dayRows.forEach(function(r) { uniqueStaff[r.staff_id] = true; });
     trend7d.push({
@@ -254,7 +283,9 @@ function handleAdminGetDashboard_(req) {
 
   // Checkpoint Coverage
   const cpCounts = {};
-  checkpoints.forEach(function(c) { cpCounts[c.checkpoint_id] = { id: c.checkpoint_id, name: c.checkpoint_name, count: 0 }; });
+  checkpoints.forEach(function(c) {
+    cpCounts[c.checkpoint_id] = { id: c.checkpoint_id, name: c.checkpoint_name, count: 0 };
+  });
   logs.forEach(function(r) {
     if (!cpCounts[r.checkpoint_id]) {
       cpCounts[r.checkpoint_id] = { id: r.checkpoint_id, name: r.checkpoint_name || r.checkpoint_id, count: 0 };
@@ -264,9 +295,10 @@ function handleAdminGetDashboard_(req) {
   const checkpointCoverage = Object.keys(cpCounts).map(function(k) { return cpCounts[k]; })
     .sort(function(a, b) { return b.count - a.count; });
 
-  // Per-Staff Hours, Patrols & Compliance Summary
+  // Per-Staff Hours, Patrols & Live Status Summary
   const staffSummary = activeStaff.map(function(s) {
-    const sLogs = logs.filter(function(r) { return r.staff_id === s.staff_id; });
+    const sid = s.staff_id;
+    const sLogs = logs.filter(function(r) { return r.staff_id === sid; });
     const daysSet = {};
     let patrolCount = 0;
     let verifiedCount = 0;
@@ -274,31 +306,33 @@ function handleAdminGetDashboard_(req) {
     let openCheckInMs = null;
 
     sLogs.forEach(function(r) {
-      var dayPart = String(r.server_sync_ist || "").split(",")[0];
-      if (dayPart) daysSet[dayPart] = true;
+      if (r.ist_day_key) daysSet[r.ist_day_key] = true;
       if (r.punch_type === "PATROL") patrolCount++;
       if (r.liveness_status === "BLINK_VERIFIED") verifiedCount++;
 
-      var ts = parseISTToMs_(r.server_sync_ist);
-      if (ts) {
+      if (r.epoch_ms) {
         if (r.punch_type === "CHECK_IN") {
-          openCheckInMs = ts;
-        } else if (r.punch_type === "CHECK_OUT" && openCheckInMs && ts > openCheckInMs) {
-          var diff = ts - openCheckInMs;
+          openCheckInMs = r.epoch_ms;
+        } else if (r.punch_type === "CHECK_OUT" && openCheckInMs && r.epoch_ms > openCheckInMs) {
+          var diff = r.epoch_ms - openCheckInMs;
           if (diff < 24 * 3600000) totalMs += diff;
           openCheckInMs = null;
         }
       }
     });
 
-    const todayRec = latestToday[s.staff_id];
+    const todayRec = latestTodayByStaff[sid];
+    const lastRec = latestOverallByStaff[sid];
     let liveStatus = "ABSENT";
+
     if (todayRec) {
       liveStatus = (todayRec.punch_type === "CHECK_OUT") ? "OFF_DUTY" : "ON_DUTY";
+    } else if (lastRec && lastRec.punch_type !== "CHECK_OUT" && lastRec.epoch_ms && (nowMs - lastRec.epoch_ms) <= 18 * 3600000) {
+      liveStatus = "ON_DUTY";
     }
 
     return {
-      staff_id: s.staff_id,
+      staff_id: sid,
       full_name: s.full_name,
       role: s.role,
       live_status: liveStatus,
@@ -363,7 +397,7 @@ function handleAdminUpsertStaff_(req) {
   const lastRow = sheet.getLastRow();
   let foundRow = -1;
   if (lastRow > 1) {
-    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat().map(normalizeId_);
     const idx = ids.indexOf(staffId);
     if (idx !== -1) foundRow = idx + 2;
   }
@@ -373,8 +407,13 @@ function handleAdminUpsertStaff_(req) {
   }
 
   const rowData = [staffId, fullName, role, phone, email, status, formatIST_(new Date())];
-  if (foundRow > 0) sheet.getRange(foundRow, 1, 1, rowData.length).setValues([rowData]);
-  else sheet.appendRow(rowData);
+  if (foundRow > 0) {
+    sheet.getRange(foundRow, 1, 1, rowData.length).setValues([rowData]);
+    sheet.getRange(foundRow, 1).setNumberFormat("@");
+  } else {
+    sheet.appendRow(rowData);
+    sheet.getRange(sheet.getLastRow(), 1).setNumberFormat("@");
+  }
 
   return jsonOut_({ status: "ok", staff_id: staffId });
 }
@@ -388,7 +427,7 @@ function handleAdminToggleStaff_(req) {
 
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat().map(normalizeId_);
     const idx = ids.indexOf(staffId);
     if (idx !== -1) {
       sheet.getRange(idx + 2, 6).setValue(newStatus);
@@ -416,7 +455,7 @@ function handleAdminUpsertCheckpoint_(req) {
   const lastRow = sheet.getLastRow();
   let foundRow = -1;
   if (lastRow > 1) {
-    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat().map(normalizeId_);
     const idx = ids.indexOf(cpId);
     if (idx !== -1) foundRow = idx + 2;
   }
@@ -436,7 +475,7 @@ function handleAdminDeleteCheckpoint_(req) {
 
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat().map(normalizeId_);
     const idx = ids.indexOf(cpId);
     if (idx !== -1) {
       sheet.deleteRow(idx + 2);
@@ -485,6 +524,8 @@ function handleClientAuth_(req) {
 function handleClientPunch_(req) {
   const companyId = normalizeId_(req.company_id);
   const staffId = normalizeId_(req.staff_id);
+  const cpId = normalizeId_(req.checkpoint_id);
+  const punchType = normalizeId_(req.punch_type || "PATROL");
   const tenant = findTenant_(companyId);
   if (!tenant || tenant.status !== "ACTIVE") {
     return jsonOut_({ status: "error", message: "Company inactive or not found." });
@@ -496,15 +537,15 @@ function handleClientPunch_(req) {
 
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    const existingIds = sheet.getRange(2, 3, lastRow - 1, 1).getValues().flat();
-    if (existingIds.indexOf(req.record_id) !== -1) {
+    const existingIds = sheet.getRange(2, 3, lastRow - 1, 1).getDisplayValues().flat();
+    if (existingIds.indexOf(String(req.record_id)) !== -1) {
       return jsonOut_({ status: "ok", duplicate: true, record_id: req.record_id });
     }
   }
 
   const rootFolder = getOrCreateFolder_(null, ROOT_DRIVE_FOLDER);
   const companyFolder = getOrCreateFolder_(rootFolder, "Company_" + companyId);
-  const fileName = req.record_id + "_" + staffId + "_" + req.checkpoint_id + ".jpg";
+  const fileName = req.record_id + "_" + staffId + "_" + cpId + ".jpg";
   const selfieUrl = saveBase64Image_(companyFolder, req.selfie_base64, fileName);
 
   const now = new Date();
@@ -513,11 +554,16 @@ function handleClientPunch_(req) {
 
   sheet.appendRow([
     serverIst, req.device_ist_time || "", req.record_id, companyId,
-    staffId, req.staff_name || "", req.punch_type || "PATROL",
-    req.checkpoint_id, req.checkpoint_name || "",
+    staffId, req.staff_name || "", punchType,
+    cpId, req.checkpoint_name || "",
     req.lat, req.lng, req.distance_m, req.gps_accuracy_m,
     req.liveness_status || "UNKNOWN", selfieUrl, auditFlag
   ]);
+
+  // Force plain-text format on timestamp & Staff_ID cells so Sheets never rewrites DD/MM as MM/DD
+  const newRow = sheet.getLastRow();
+  sheet.getRange(newRow, 1, 1, 2).setNumberFormat("@");
+  sheet.getRange(newRow, 5).setNumberFormat("@");
 
   return jsonOut_({ status: "ok", record_id: req.record_id, server_ist: serverIst, audit_flag: auditFlag });
 }
@@ -534,7 +580,7 @@ function handleClientMyLogs_(req) {
 }
 
 // ==========================================
-// HELPERS & SHEET SCHEMA
+// HELPERS & ROBUST DATE/ID PARSING
 // ==========================================
 function getTenantsSheet_() {
   const ss = MASTER_REGISTRY_SHEET_ID
@@ -554,14 +600,14 @@ function getTenantsSheet_() {
 function getAllTenants_() {
   const sheet = getTenantsSheet_();
   if (sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues()
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getDisplayValues()
     .filter(function(r) { return r[0]; })
     .map(function(r) {
       return {
-        company_id: String(r[0]), company_name: String(r[1]), admin_name: String(r[2]),
-        admin_pin: String(r[3]), buyer_sheet_id: String(r[4]), status: String(r[5] || "ACTIVE"),
+        company_id: normalizeId_(r[0]), company_name: String(r[1]).trim(), admin_name: String(r[2]).trim(),
+        admin_pin: String(r[3]).trim(), buyer_sheet_id: String(r[4]).trim(), status: String(r[5] || "ACTIVE").trim().toUpperCase(),
         max_staff: Number(r[6]) || 50, geofence_m: Number(r[7]) || 40,
-        plan_notes: String(r[8] || ""), updated_ist: String(r[9] || "")
+        plan_notes: String(r[8] || "").trim(), updated_ist: String(r[9] || "").trim()
       };
     });
 }
@@ -601,28 +647,46 @@ function ensureBuyerWorkbookSchema_(ss, companyId, companyName) {
     cps.appendRow(ch);
     cps.setFrozenRows(1);
     cps.getRange(1, 1, 1, ch.length).setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold");
-    cps.appendRow(["GATE_01", companyName + " - Main Gate", 23.6889, 86.9661, 40, "ACTIVE"]);
+    cps.appendRow(["GATE_01", companyName + " - Main Gate", 23.6659, 87.1641, 40, "ACTIVE"]);
   }
 }
 
 function readStaffList_(ss) {
   const s = ss.getSheetByName(STAFF_TAB);
   if (!s || s.getLastRow() < 2) return [];
-  return s.getRange(2, 1, s.getLastRow() - 1, 7).getValues()
+  return s.getRange(2, 1, s.getLastRow() - 1, 7).getDisplayValues()
     .filter(function(r) { return r[0]; })
     .map(function(r) {
-      return { staff_id: String(r[0]), full_name: String(r[1]), role: String(r[2]), phone: String(r[3]), email: String(r[4]), status: String(r[5] || "ACTIVE"), updated_ist: String(r[6] || "") };
+      return {
+        staff_id: normalizeId_(r[0]),
+        full_name: String(r[1]).trim(),
+        role: String(r[2]).trim(),
+        phone: String(r[3]).trim(),
+        email: String(r[4]).trim(),
+        status: String(r[5] || "ACTIVE").trim().toUpperCase(),
+        updated_ist: String(r[6] || "").trim()
+      };
     });
 }
 
 function readCheckpointsList_(ss) {
   const s = ss.getSheetByName(CHECKPOINTS_TAB);
   if (!s || s.getLastRow() < 2) return [];
-  return s.getRange(2, 1, s.getLastRow() - 1, 6).getValues()
-    .filter(function(r) { return r[0]; })
-    .map(function(r) {
-      return { checkpoint_id: String(r[0]), checkpoint_name: String(r[1]), lat: Number(r[2]), lng: Number(r[3]), radius_m: Number(r[4]) || 40, status: String(r[5] || "ACTIVE") };
+  const rawVals = s.getRange(2, 1, s.getLastRow() - 1, 6).getValues();
+  const dispVals = s.getRange(2, 1, s.getLastRow() - 1, 6).getDisplayValues();
+  const out = [];
+  for (var i = 0; i < rawVals.length; i++) {
+    if (!dispVals[i][0]) continue;
+    out.push({
+      checkpoint_id: normalizeId_(dispVals[i][0]),
+      checkpoint_name: String(dispVals[i][1]).trim(),
+      lat: Number(rawVals[i][2]),
+      lng: Number(rawVals[i][3]),
+      radius_m: Number(rawVals[i][4]) || 40,
+      status: String(dispVals[i][5] || "ACTIVE").trim().toUpperCase()
     });
+  }
+  return out;
 }
 
 function readRecentLogs_(ss, limit) {
@@ -630,25 +694,77 @@ function readRecentLogs_(ss, limit) {
   if (!s || s.getLastRow() < 2) return [];
   const start = Math.max(2, s.getLastRow() - limit + 1);
   const count = s.getLastRow() - start + 1;
-  return s.getRange(start, 1, count, 16).getValues()
-    .filter(function(r) { return r[2]; })
-    .map(function(r) {
-      return {
-        server_sync_ist: String(r[0]), device_ist_time: String(r[1]), record_id: String(r[2]),
-        company_id: String(r[3]), staff_id: String(r[4]), staff_name: String(r[5]),
-        punch_type: String(r[6]), checkpoint_id: String(r[7]), checkpoint_name: String(r[8]),
-        lat: Number(r[9]), lng: Number(r[10]), distance_m: Number(r[11]),
-        gps_accuracy_m: Number(r[12]), liveness_status: String(r[13]),
-        selfie_url: String(r[14]), clock_audit_flag: String(r[15])
-      };
+  const rawVals = s.getRange(start, 1, count, 16).getValues();
+  const dispVals = s.getRange(start, 1, count, 16).getDisplayValues();
+  const out = [];
+
+  for (var i = 0; i < rawVals.length; i++) {
+    const d = dispVals[i];
+    const r = rawVals[i];
+    if (!d[2]) continue;
+
+    // Parse timestamp cleanly whether Google Sheets stored it as a Date object OR string!
+    var epochMs = parseCellTimestampMs_(r[0], d[0]) || parseCellTimestampMs_(r[1], d[1]);
+    var istDisplay = (r[0] instanceof Date) ? formatIST_(r[0]) : String(d[0]).trim();
+    var istDayKey = epochMs ? Utilities.formatDate(new Date(epochMs), "Asia/Kolkata", "yyyy-MM-dd") : "";
+
+    out.push({
+      server_sync_ist: istDisplay,
+      device_ist_time: (r[1] instanceof Date) ? formatIST_(r[1]) : String(d[1]).trim(),
+      record_id: String(d[2]).trim(),
+      company_id: normalizeId_(d[3]),
+      staff_id: normalizeId_(d[4]),
+      staff_name: String(d[5]).trim(),
+      punch_type: normalizeId_(d[6] || "PATROL"),
+      checkpoint_id: normalizeId_(d[7]),
+      checkpoint_name: String(d[8]).trim(),
+      lat: Number(r[9]),
+      lng: Number(r[10]),
+      distance_m: Number(r[11]),
+      gps_accuracy_m: Number(r[12]),
+      liveness_status: String(d[13]).trim(),
+      selfie_url: String(d[14]).trim(),
+      clock_audit_flag: String(d[15]).trim(),
+      epoch_ms: epochMs,
+      ist_day_key: istDayKey
     });
+  }
+  return out;
 }
 
-function parseISTToMs_(str) {
-  if (!str) return null;
-  const m = String(str).match(/(\d{2})\/(\d{2})\/(\d{4}),?\s+(\d{2}):(\d{2}):(\d{2})/);
-  if (!m) return null;
-  return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6])).getTime();
+/**
+ * Handles Google Sheets Date objects, DD/MM/YYYY strings, and MM/DD/YYYY auto-converted strings
+ */
+function parseCellTimestampMs_(rawVal, dispStr) {
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    return rawVal.getTime();
+  }
+  const s = String(dispStr || rawVal || "").trim();
+  if (!s) return null;
+
+  // Match DD/MM/YYYY, HH:mm:ss (or with single-digit day/month)
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2}):(\d{2})/);
+  if (m) {
+    var p1 = Number(m[1]);
+    var p2 = Number(m[2]);
+    var yr = Number(m[3]);
+    var hr = Number(m[4]);
+    var mn = Number(m[5]);
+    var sc = Number(m[6]);
+    // Standard Indian format is DD/MM/YYYY; if p2 > 12 it must be MM/DD/YYYY
+    var day = p2 > 12 ? p2 : p1;
+    var mon = p2 > 12 ? p1 : p2;
+    var iso = yr + "-" + pad2_(mon) + "-" + pad2_(day) + "T" + pad2_(hr) + ":" + pad2_(mn) + ":" + pad2_(sc) + "+05:30";
+    var dt = new Date(iso);
+    if (!isNaN(dt.getTime())) return dt.getTime();
+  }
+
+  const fallback = new Date(s);
+  return isNaN(fallback.getTime()) ? null : fallback.getTime();
+}
+
+function pad2_(n) {
+  return n < 10 ? "0" + n : String(n);
 }
 
 function computeClockAuditFlag_(serverMs, devMs) {

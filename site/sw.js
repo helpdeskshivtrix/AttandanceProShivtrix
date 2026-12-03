@@ -1,4 +1,4 @@
-const CACHE_NAME = "attandance-pro-v5-1";
+const CACHE_NAME = "attandance-pro-v5-3";
 const ASSETS = [
   "./", "./index.html", "./client.html", "./admin.html", "./superadmin.html",
   "./styles.css", "./config.js", "./client.js", "./qr-engine.js", "./admin.js", "./superadmin.js",

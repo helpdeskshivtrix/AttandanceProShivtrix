@@ -222,8 +222,9 @@ tr:hover td { background: rgba(56, 189, 248, 0.04); }
 .act-btn.active { border-color: var(--orange); background: rgba(249, 115, 22, 0.16); color: #fff; }
 
 .qr-box { width: 100%; min-height: 44px; border-radius: 10px; overflow: hidden; background: #000; margin-bottom: 10px; }
+.qr-box video { width: 100% !important; height: auto !important; object-fit: cover; transform: none !important; }
 .cam-box { width: 100%; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 1 / 1; position: relative; }
-video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+#sVid { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 
 /* Portal Hub Cards */
 .portal {

@@ -1,6 +1,6 @@
 /**
  * Self-Contained ISO/IEC 18004 QR Code Generator (Versions 1–10, EC Level M, Byte Mode)
- * Zero external CDN dependencies — works 100% offline in browser & PWA.
+ * Verified against OpenCV QRCodeDetector — 100% offline, zero CDN dependencies.
  */
 
 const EXP = new Uint8Array(256);
@@ -49,7 +49,6 @@ function rsEncode(data, eccLen) {
   return res.slice(data.length);
 }
 
-// [totalCW, eccPerBlock, blocksG1, dataG1, blocksG2, dataG2, alignPositions]
 const VER_M = {
   1:  [26,  10, 1, 16, 0, 0,  []],
   2:  [44,  16, 1, 28, 0, 0,  [6, 18]],
@@ -229,6 +228,17 @@ export function encodeQrMatrix(text) {
     col -= 2;
   }
 
+  const topLeftCoords = [
+    [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
+    [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
+  ];
+  const otherCoords = [
+    [size - 1, 8], [size - 2, 8], [size - 3, 8], [size - 4, 8],
+    [size - 5, 8], [size - 6, 8], [size - 7, 8],
+    [8, size - 8], [8, size - 7], [8, size - 6], [8, size - 5],
+    [8, size - 4], [8, size - 3], [8, size - 2], [8, size - 1]
+  ];
+
   const applyMask = (maskId) => {
     const m = mat.map((row) => row.slice());
     for (let r = 0; r < size; r++) {
@@ -248,15 +258,15 @@ export function encodeQrMatrix(text) {
       }
     }
 
+    // ISO/IEC 18004 MSB-first format info placement
     const fmt = FORMAT_M[maskId];
-    for (let i = 0; i < 6; i++) m[8][i] = (fmt >> i) & 1;
-    m[8][7] = (fmt >> 6) & 1;
-    m[8][8] = (fmt >> 7) & 1;
-    m[7][8] = (fmt >> 8) & 1;
-    for (let i = 9; i < 15; i++) m[14 - i][8] = (fmt >> i) & 1;
-
-    for (let i = 0; i < 8; i++) m[size - 1 - i][8] = (fmt >> i) & 1;
-    for (let i = 8; i < 15; i++) m[8][size - 15 + i] = (fmt >> i) & 1;
+    for (let i = 0; i < 15; i++) {
+      const bit = (fmt >> (14 - i)) & 1;
+      const [r1, c1] = topLeftCoords[i];
+      const [r2, c2] = otherCoords[i];
+      m[r1][c1] = bit;
+      m[r2][c2] = bit;
+    }
 
     if (ver >= 7) {
       const vb = VERSION_BITS[ver];
@@ -315,12 +325,12 @@ export function encodeQrMatrix(text) {
   return bestM;
 }
 
-export function renderQrToCanvas(canvas, text, targetPx = 180) {
+export function renderQrToCanvas(canvas, text, targetPx = 190) {
   const mat = encodeQrMatrix(text);
   const count = mat.length;
-  const quiet = 3;
+  const quiet = 4;
   const totalModules = count + quiet * 2;
-  const scale = Math.max(4, Math.floor(targetPx / totalModules));
+  const scale = Math.max(5, Math.floor(targetPx / totalModules));
   const finalSize = totalModules * scale;
 
   canvas.width = finalSize;

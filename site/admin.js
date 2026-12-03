@@ -33,8 +33,16 @@ document.querySelectorAll(".tab").forEach((b) => {
       document.getElementById(id).classList.add("hidden");
     });
     document.getElementById(b.getAttribute("data-tab")).classList.remove("hidden");
+    if (sess.cid && sess.pin) loadDash();
   });
 });
+
+// Auto-refresh live dashboard every 20 seconds while tab is visible
+setInterval(() => {
+  if (sess.cid && sess.pin && !document.hidden) {
+    loadDash();
+  }
+}, 20000);
 
 async function loadDash() {
   try {

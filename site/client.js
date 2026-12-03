@@ -19,6 +19,8 @@ const st = {
   qr: null,
   qrOn: false,
   qrBusy: false,
+  cameras: [],
+  camIdx: 0,
   gpsWatch: null,
   gpsTimer: null,
   fl: null,
@@ -129,6 +131,33 @@ function enterApp() {
   });
   updQ();
   loadHist();
+  refreshCheckpointsQuietly();
+}
+
+async function refreshCheckpointsQuietly() {
+  if (!st.sess || !navigator.onLine) return;
+  try {
+    const d = await apiCall({
+      action: "client_auth",
+      company_id: st.sess.company.company_id,
+      staff_id: st.sess.staff.staff_id
+    });
+    if (d && d.checkpoints) {
+      st.sess.checkpoints = d.checkpoints;
+      st.sess.company = d.company;
+      localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+      const sel = document.getElementById("demoSel");
+      if (sel) {
+        sel.innerHTML = "";
+        Object.entries(st.sess.checkpoints).forEach(([id, cp]) => {
+          const o = document.createElement("option");
+          o.value = id;
+          o.textContent = `${id} — ${cp.name}`;
+          sel.appendChild(o);
+        });
+      }
+    }
+  } catch (_) {}
 }
 
 document.getElementById("cLoginBtn").addEventListener("click", async () => {
@@ -175,15 +204,31 @@ async function stopQr() {
   }
   st.qrOn = false; st.qrBusy = false; st.qr = null;
   document.getElementById("startQrBtn").classList.remove("hidden");
-  document.getElementById("stopQrBtn").classList.add("hidden");
+  document.getElementById("qrCamControls").classList.add("hidden");
 }
 
 async function onQr(raw) {
   if (st.qrBusy) return;
   const id = raw.trim().toUpperCase();
   const qm = document.getElementById("qrMsg");
-  const cps = st.sess?.checkpoints || {};
-  if (!cps[id]) { qm.className = "alert error"; qm.textContent = `Unknown QR: ${id}`; qm.classList.remove("hidden"); return; }
+  let cps = st.sess?.checkpoints || {};
+
+  // If QR ID not in local cache yet, auto-sync latest checkpoints from server once
+  if (!cps[id] && navigator.onLine) {
+    qm.className = "alert info";
+    qm.textContent = `Scanned "${id}" — checking latest site list...`;
+    qm.classList.remove("hidden");
+    await refreshCheckpointsQuietly();
+    cps = st.sess?.checkpoints || {};
+  }
+
+  if (!cps[id]) {
+    qm.className = "alert error";
+    qm.textContent = `Unknown QR "${id}". Register this ID in Business Admin first.`;
+    qm.classList.remove("hidden");
+    return;
+  }
+
   st.qrBusy = true;
   await stopQr();
   st.cpId = id;
@@ -192,21 +237,119 @@ async function onQr(raw) {
   startGps();
 }
 
+async function startCameraWithSource(cameraConfig) {
+  const qm = document.getElementById("qrMsg");
+  st.qr = new window.Html5Qrcode("qrBox", {
+    verbose: false,
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+  });
+
+  const scanCfg = {
+    fps: 12,
+    qrbox: (vw, vh) => {
+      const side = Math.max(180, Math.floor(Math.min(vw, vh) * 0.78));
+      return { width: side, height: side };
+    },
+    disableFlip: false
+  };
+
+  await st.qr.start(cameraConfig, scanCfg, (t) => onQr(t), () => {});
+  st.qrOn = true;
+  document.getElementById("startQrBtn").classList.add("hidden");
+  document.getElementById("qrCamControls").classList.remove("hidden");
+  qm.className = "alert info";
+  qm.textContent = "Point rear camera at checkpoint QR code.";
+}
+
 document.getElementById("startQrBtn").addEventListener("click", async () => {
   if (st.qrOn) return;
   const qm = document.getElementById("qrMsg");
-  qm.className = "alert info"; qm.textContent = "Opening camera..."; qm.classList.remove("hidden");
-  if (typeof window.Html5Qrcode === "undefined") { qm.className = "alert error"; qm.textContent = "QR scanner offline."; return; }
-  st.qr = new window.Html5Qrcode("qrBox");
+  qm.className = "alert info"; qm.textContent = "Opening rear camera..."; qm.classList.remove("hidden");
+  if (typeof window.Html5Qrcode === "undefined") {
+    qm.className = "alert error"; qm.textContent = "QR scanner library not loaded. Check connection.";
+    return;
+  }
+
   try {
-    await st.qr.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 220, height: 220 } }, (t) => onQr(t), () => {});
-    st.qrOn = true;
-    document.getElementById("startQrBtn").classList.add("hidden");
-    document.getElementById("stopQrBtn").classList.remove("hidden");
-    qm.textContent = "Point at checkpoint QR.";
-  } catch (_) { qm.className = "alert error"; qm.textContent = "Camera permission required (HTTPS)."; }
+    // Enumerate cameras so we can select the primary rear lens and allow switching
+    const cams = await window.Html5Qrcode.getCameras();
+    if (cams && cams.length > 0) {
+      st.cameras = cams;
+      const backIdx = cams.findIndex((c) => /back|rear|environment/i.test(c.label));
+      st.camIdx = backIdx !== -1 ? backIdx : cams.length - 1;
+    }
+  } catch (_) {}
+
+  try {
+    if (st.cameras.length > 0) {
+      await startCameraWithSource(st.cameras[st.camIdx].id);
+    } else {
+      await startCameraWithSource({ facingMode: "environment" });
+    }
+  } catch (_) {
+    try {
+      await startCameraWithSource({ facingMode: "environment" });
+    } catch (err2) {
+      st.qrOn = false;
+      qm.className = "alert error";
+      qm.textContent = "Camera blocked or busy. Allow camera permission or use 'Scan QR from Camera Photo' below.";
+    }
+  }
 });
+
+document.getElementById("switchCamBtn").addEventListener("click", async () => {
+  if (!st.cameras || st.cameras.length < 2) {
+    const qm = document.getElementById("qrMsg");
+    qm.className = "alert warn";
+    qm.textContent = "Only one camera lens detected on this device.";
+    qm.classList.remove("hidden");
+    return;
+  }
+  await stopQr();
+  st.camIdx = (st.camIdx + 1) % st.cameras.length;
+  const qm = document.getElementById("qrMsg");
+  qm.className = "alert info";
+  qm.textContent = `Switching to lens ${st.camIdx + 1}/${st.cameras.length}...`;
+  qm.classList.remove("hidden");
+  try {
+    await startCameraWithSource(st.cameras[st.camIdx].id);
+  } catch (e) {
+    qm.className = "alert error";
+    qm.textContent = "Failed switching lens: " + e.message;
+  }
+});
+
 document.getElementById("stopQrBtn").addEventListener("click", stopQr);
+
+// Photo / File QR Scan Fallback (works on every Android camera app)
+document.getElementById("scanPhotoBtn").addEventListener("click", () => {
+  document.getElementById("qrFileInput").click();
+});
+
+document.getElementById("qrFileInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const qm = document.getElementById("qrMsg");
+  qm.className = "alert info";
+  qm.textContent = "Reading QR from photo...";
+  qm.classList.remove("hidden");
+
+  await stopQr();
+  try {
+    const fileScanner = new window.Html5Qrcode("qrBox", {
+      verbose: false,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+    });
+    const decoded = await fileScanner.scanFile(file, false);
+    try { fileScanner.clear(); } catch (_) {}
+    e.target.value = "";
+    onQr(decoded);
+  } catch (_) {
+    e.target.value = "";
+    qm.className = "alert error";
+    qm.textContent = "Could not detect a clear QR code in that photo. Hold steady and try again.";
+  }
+});
 
 function distM(a, b, c, d) {
   const R = 6371000, r = (x) => (x * Math.PI) / 180;
