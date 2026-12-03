@@ -229,6 +229,22 @@ document.getElementById("calNextBtn").addEventListener("click", () => {
   renderCalendar();
 });
 
+
+function formatDashboardStatus(emp) {
+  const state = String(emp.shift_state || "").toUpperCase();
+  const rawLbl = String(emp.status_label || "").trim();
+  if (state === "ON_LEAVE") return "On Leave";
+  if (state === "INSIDE") {
+    const tMatch = rawLbl.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
+    return tMatch ? `Present (${tMatch[1].toUpperCase()})` : "Present";
+  }
+  if (state === "COMPLETED") {
+    const tMatch = rawLbl.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
+    return tMatch ? `Shift Over (${tMatch[1].toUpperCase()})` : "Shift Over";
+  }
+  return "Inactive";
+}
+
 function renderEmployeesDash() {
   const box = document.getElementById("empDashList");
   const q = document.getElementById("globalSearch").value.trim().toLowerCase();
@@ -255,7 +271,7 @@ function renderEmployeesDash() {
         </div>
       </div>
       <div>
-        <div class="metric-val">${e.status_label}</div>
+        <div class="metric-val">${formatDashboardStatus(e)}</div>
         <div class="metric-lbl">Status</div>
       </div>
       <div>
