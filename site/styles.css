@@ -38,27 +38,52 @@ body.night-flash .mob-card { box-shadow: 0 0 50px 25px rgba(255,255,255,0.98); b
 .small { font-size: 0.76rem; }
 .muted { color: var(--muted); }
 
-/* ================= 3-COLUMN ENTERPRISE SHELL (V9 UI PLACEMENT) ================= */
+/* ================= AUTO-ADJUSTING 3-COLUMN SHELL (ALL RESOLUTIONS) ================= */
 .app-shell {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 310px;
+  grid-template-columns: clamp(170px, 16vw, 230px) minmax(0, 1fr) clamp(235px, 22vw, 315px);
   min-height: 100vh;
+  width: 100%;
 }
-@media (max-width: 1120px) {
-  .app-shell { grid-template-columns: 210px minmax(0, 1fr) 275px; }
-  .main-pane { padding: 18px 16px; }
-  .right-rail { padding: 18px 14px; }
+
+@media (max-width: 1024px) {
+  .app-shell {
+    grid-template-columns: clamp(150px, 18vw, 195px) minmax(0, 1fr) clamp(215px, 27vw, 265px);
+  }
+  .main-pane { padding: 16px 14px; gap: 14px; }
+  .right-rail { padding: 16px 12px; gap: 14px; }
+  .kpi-grid-2x2 { gap: 10px; }
+  .pastel-card { padding: 14px 14px; }
+  .pastel-card .p-num { font-size: 1.4rem; }
 }
-@media (max-width: 960px) {
-  .app-shell { grid-template-columns: 200px minmax(0, 1fr); }
-  .right-rail { grid-column: 1 / -1; border-left: none !important; border-top: 1px solid var(--border); }
+
+@media (max-width: 820px) {
+  .app-shell {
+    grid-template-columns: 64px minmax(0, 1fr) clamp(195px, 31vw, 240px);
+  }
+  .sidebar { padding: 16px 0 14px 0; align-items: center; }
+  .sb-brand { padding: 0 8px 18px 8px; justify-content: center; }
+  .sb-brand strong, .sb-brand small { display: none; }
+  .nav-list { padding-right: 0; width: 100%; align-items: center; }
+  .nav-item { padding: 10px; border-radius: 10px; justify-content: center; }
+  .nav-item span.lbl-txt { display: none; }
+  .sidebar-bottom { padding: 12px 6px 0 6px; display: flex; flex-direction: column; align-items: center; }
+  .signout-btn { font-size: 0; gap: 0; }
+  .signout-btn::first-letter { font-size: 1rem; }
+  .main-pane { padding: 14px 10px; gap: 12px; }
+  .right-rail { padding: 14px 10px; gap: 12px; }
+  .emp-row { grid-template-columns: 1fr; gap: 6px; padding: 10px 12px; }
 }
-@media (max-width: 760px) {
+
+@media (max-width: 679px) {
   .app-shell { grid-template-columns: 1fr; }
-  .sidebar { position: sticky; top: 0; z-index: 50; flex-direction: row !important; align-items: center; justify-content: space-between; padding: 10px 14px !important; }
-  .nav-list { flex-direction: row !important; overflow-x: auto; gap: 4px !important; }
+  .sidebar { position: sticky; top: 0; z-index: 50; flex-direction: row !important; align-items: center; justify-content: space-between; padding: 10px 14px !important; width: 100%; }
+  .sb-brand strong, .sb-brand small { display: block; }
+  .nav-list { flex-direction: row !important; overflow-x: auto; gap: 4px !important; width: auto; }
+  .nav-item { justify-content: flex-start; padding: 8px 10px; }
   .nav-item span.lbl-txt { display: none; }
   .sidebar-bottom { display: none !important; }
+  .right-rail { border-left: none !important; border-top: 1px solid var(--border); width: 100%; }
 }
 
 /* Left Indigo Sidebar */
@@ -124,7 +149,7 @@ body.night-flash .mob-card { box-shadow: 0 0 50px 25px rgba(255,255,255,0.98); b
 .signout-btn:hover { color: #fff; }
 
 /* Center Main Workspace */
-.main-pane { padding: 24px 26px; display: flex; flex-direction: column; gap: 20px; min-width: 0; overflow-x: clip; }
+.main-pane { padding: 24px 26px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 
 .top-header {
   display: flex;
