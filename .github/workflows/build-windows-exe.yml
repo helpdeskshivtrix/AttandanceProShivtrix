@@ -52,7 +52,7 @@ jobs:
           @'
           {
             "name": "attandance-pro-windows",
-            "version": "7.0.0",
+            "version": "8.1.0",
             "description": "Attandance Pro - Shivtrix Enterprises",
             "main": "main.js",
             "scripts": { "dist": "electron-builder --win portable" },
