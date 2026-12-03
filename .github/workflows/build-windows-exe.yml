@@ -1,0 +1,80 @@
+name: 4. Build Windows EXE (Attandance Pro)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Prepare Electron Wrapper & Build Portable EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path win-build/app | Out-Null
+          if (Test-Path "./site/index.html") {
+            Copy-Item -Recurse -Force ./site/* win-build/app/
+          } else {
+            Copy-Item -Force *.html,*.js,*.css,*.json win-build/app/
+            if (Test-Path "./icons") { Copy-Item -Recurse -Force ./icons win-build/app/ }
+          }
+
+          @'
+          const { app, BrowserWindow, session } = require("electron");
+          const path = require("path");
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1320,
+              height: 840,
+              title: "Attandance Pro - Shivtrix Enterprises",
+              icon: path.join(__dirname, "app/icons/icon-512.png"),
+              autoHideMenuBar: true,
+              webPreferences: { contextIsolation: true, nodeIntegration: false }
+            });
+            session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => {
+              cb(["media", "geolocation", "notifications"].includes(perm));
+            });
+            win.loadFile(path.join(__dirname, "app/admin.html"));
+          }
+          app.whenReady().then(createWindow);
+          app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+          '@ | Set-Content -Path win-build/main.js -Encoding UTF8
+
+          @'
+          {
+            "name": "attandance-pro-windows",
+            "version": "7.0.0",
+            "description": "Attandance Pro - Shivtrix Enterprises",
+            "main": "main.js",
+            "scripts": { "dist": "electron-builder --win portable" },
+            "devDependencies": {
+              "electron": "^31.0.0",
+              "electron-builder": "^24.13.3"
+            },
+            "build": {
+              "appId": "in.co.shivtrix.attandancepro.win",
+              "productName": "Attandance Pro - Shivtrix Enterprises",
+              "files": ["main.js", "app/**/*"],
+              "win": { "target": "portable", "icon": "app/icons/icon-512.png" }
+            }
+          }
+          '@ | Set-Content -Path win-build/package.json -Encoding UTF8
+
+          Set-Location win-build
+          npm install
+          npm run dist
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Attandance-Pro-Windows-EXE
+          path: win-build/dist/*.exe
