@@ -1,12 +1,11 @@
-import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 import { APP_CONFIG, apiCall } from "./config.js";
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 }
 
-const SESS_KEY = "attpro_client_v7";
-const DB_NAME = "AttProOfflineDB_v7";
+const SESS_KEY = "attpro_client_v8";
+const DB_NAME = "AttProOfflineDB_v8";
 const STORE = "punches";
 
 const st = {
@@ -128,8 +127,8 @@ function applyShiftStateUI(shiftState) {
     photoBtn.disabled = true;
     lockAlert.classList.remove("hidden");
     lockAlert.textContent = shiftState.state === "ON_LEAVE"
-      ? "You are on Approved Leave today. Attendance punching is locked."
-      : `Shift completed for today (${shiftState.status_label}). No further punches needed until tomorrow.`;
+      ? "You are on Approved Leave today. Punching is locked."
+      : `Shift completed for today (${shiftState.status_label}).`;
   } else {
     startBtn.disabled = false;
     photoBtn.disabled = false;
@@ -194,7 +193,7 @@ document.getElementById("cLoginBtn").addEventListener("click", async () => {
   const sid = document.getElementById("cSid").value.trim();
   const m = document.getElementById("cAuthMsg");
   if (!cid || !sid) { m.className = "alert error"; m.textContent = "Enter Company ID and Staff ID."; m.classList.remove("hidden"); return; }
-  m.className = "alert info"; m.textContent = "Connecting..."; m.classList.remove("hidden");
+  m.className = "alert info"; m.textContent = "Connecting to server..."; m.classList.remove("hidden");
   try {
     const d = await apiCall({ action: "client_auth", company_id: cid, staff_id: sid });
     st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints, shift_state: d.shift_state, notifications: d.notifications };
@@ -282,7 +281,7 @@ async function startCameraWithSource(cameraConfig) {
   });
   await st.qr.start(
     cameraConfig,
-    { fps: 12, qrbox: (vw, vh) => { const s = Math.max(180, Math.floor(Math.min(vw, vh) * 0.78)); return { width: s, height: s }; }, disableFlip: false },
+    { fps: 14, qrbox: (vw, vh) => { const s = Math.max(190, Math.floor(Math.min(vw, vh) * 0.8)); return { width: s, height: s }; }, disableFlip: false },
     (t) => onQr(t),
     () => {}
   );
@@ -380,7 +379,7 @@ function startGps() {
         st.gps = { lat: latitude, lng: longitude, accuracy: Math.round(accuracy) };
         st.dist = Number(d.toFixed(1));
         gm.className = "alert success"; gm.textContent = `Verified (${st.dist}m). Opening blink camera...`;
-        setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 500);
+        setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 350);
       }
     },
     (e) => { stopGps(); gm.className = "alert error"; gm.textContent = e.message; document.getElementById("retryGpsBtn").classList.remove("hidden"); },
@@ -404,12 +403,13 @@ document.getElementById("backQrBtn").addEventListener("click", () => {
 
 async function initFL() {
   if (st.fl) return;
-  const v = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm");
+  const visionMod = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21");
+  const v = await visionMod.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm");
   const model = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
   try {
-    st.fl = await FaceLandmarker.createFromOptions(v, { baseOptions: { modelAssetPath: model, delegate: "GPU" }, outputFaceBlendshapes: true, runningMode: "VIDEO", numFaces: 1 });
+    st.fl = await visionMod.FaceLandmarker.createFromOptions(v, { baseOptions: { modelAssetPath: model, delegate: "GPU" }, outputFaceBlendshapes: true, runningMode: "VIDEO", numFaces: 1 });
   } catch (_) {
-    st.fl = await FaceLandmarker.createFromOptions(v, { baseOptions: { modelAssetPath: model, delegate: "CPU" }, outputFaceBlendshapes: true, runningMode: "VIDEO", numFaces: 1 });
+    st.fl = await visionMod.FaceLandmarker.createFromOptions(v, { baseOptions: { modelAssetPath: model, delegate: "CPU" }, outputFaceBlendshapes: true, runningMode: "VIDEO", numFaces: 1 });
   }
 }
 
@@ -428,7 +428,7 @@ async function startBlink() {
   fb.classList.add("hidden");
   st.blinks = 0; st.closed = false; st.detecting = true;
   if (isNight()) document.body.classList.add("night-flash");
-  bm.className = "alert warn"; bm.textContent = "Starting blink AI...";
+  bm.className = "alert warn"; bm.textContent = "Starting camera...";
 
   st.fbTimer = setTimeout(() => { if (st.detecting) fb.classList.remove("hidden"); }, APP_CONFIG.LOW_LIGHT_FALLBACK_MS);
 
@@ -491,7 +491,7 @@ async function finishPunch(ok) {
   ctx.fillText(`${st.sess.company.company_id} | ${st.sess.staff.staff_id} | ${st.cpId}`, 8, sz - 20);
   ctx.fillText(`${st.punch} | ${ist} IST`, 8, sz - 6);
 
-  const b64 = can.toDataURL("image/jpeg", 0.68);
+  const b64 = can.toDataURL("image/jpeg", 0.65);
   stopBlink();
   document.getElementById("blinkCard").classList.add("hidden");
 
@@ -545,7 +545,6 @@ async function syncQueue() {
       }
       done++;
     } catch (err) {
-      // If server rejected due to strict shift lock, remove invalid queued punch and show message
       if (String(err.message).includes("not allowed") || String(err.message).includes("already")) {
         await qDel(it.record_id);
         if (sm) { sm.className = "alert error"; sm.textContent = err.message; }
@@ -556,7 +555,7 @@ async function syncQueue() {
   st.syncing = false;
   const rem = await updQ();
   if (rem === 0 && done > 0) {
-    if (sm) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live to Dashboard.`; }
+    if (sm) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
     refreshSessionLive();
   }
 }

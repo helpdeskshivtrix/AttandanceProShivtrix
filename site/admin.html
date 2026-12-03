@@ -64,7 +64,9 @@
           <h1 id="pageTitle">Attendance Dashboard</h1>
           <div class="small muted" id="subDateLbl">Live IST: --</div>
         </div>
-        <div style="display:flex; align-items:center; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="liveSyncBadge" class="pill green">LIVE</span>
+          <button id="todayJumpBtn" class="btn-sm" type="button">Today</button>
           <div class="search-pill">
             <input type="text" id="globalSearch" placeholder="Search here" />
             <span>&#128269;</span>

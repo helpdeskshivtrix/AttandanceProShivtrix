@@ -2,13 +2,16 @@ import { apiCall, getMasterApiUrl } from "./config.js";
 import { renderQrToCanvas } from "./qr-engine.js";
 
 const qp = new URLSearchParams(window.location.search);
+const initDateParam = /^\d{4}-\d{2}-\d{2}$/.test(qp.get("date") || "") ? qp.get("date") : "";
+const [initY, initM] = initDateParam ? initDateParam.split("-").map(Number) : [new Date().getFullYear(), new Date().getMonth() + 1];
+
 const sess = {
   cid: qp.get("company") || sessionStorage.getItem("attpro_cid") || "",
   pin: sessionStorage.getItem("attpro_pin") || "",
   cname: "",
-  selectedDay: "",
-  calYear: new Date().getFullYear(),
-  calMonth: new Date().getMonth(),
+  selectedDay: initDateParam,
+  calYear: initY,
+  calMonth: initM - 1,
   employees: [],
   topWorkers: [],
   activeDates: {},
@@ -16,7 +19,8 @@ const sess = {
   alerts: [],
   backups: [],
   cps: [],
-  logs: []
+  logs: [],
+  isLoading: false
 };
 
 if (sess.cid) document.getElementById("inCid").value = sess.cid;
@@ -67,7 +71,25 @@ function setRing(circleId, pctId, pct) {
   p.textContent = `${clamped}%`;
 }
 
+function syncUrlState() {
+  try {
+    const url = new URL(window.location.href);
+    if (sess.cid) url.searchParams.set("company", sess.cid);
+    if (sess.selectedDay) url.searchParams.set("date", sess.selectedDay);
+    else url.searchParams.delete("date");
+    window.history.replaceState({}, "", url.toString());
+  } catch (_) {}
+}
+
+function showLivePulse(text) {
+  const el = document.getElementById("liveSyncBadge");
+  if (el) el.textContent = text;
+}
+
 async function loadDash() {
+  if (!sess.cid || !sess.pin || sess.isLoading) return;
+  sess.isLoading = true;
+  showLivePulse("Syncing...");
   try {
     const payload = { action: "admin_get_dashboard", company_id: sess.cid, admin_pin: sess.pin };
     if (sess.selectedDay) payload.date_key = sess.selectedDay;
@@ -75,6 +97,13 @@ async function loadDash() {
 
     sess.cname = d.tenant.company_name;
     sess.selectedDay = d.selected_day;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sess.selectedDay)) {
+      const [yy, mm] = sess.selectedDay.split("-").map(Number);
+      sess.calYear = yy;
+      sess.calMonth = mm - 1;
+    }
+    syncUrlState();
+    showLivePulse(`LIVE • ${d.server_ist}`);
     sess.employees = d.employees || [];
     sess.topWorkers = d.top_workers || [];
     sess.activeDates = d.active_dates || {};
@@ -111,7 +140,9 @@ async function loadDash() {
     renderNotifications();
     renderBackups();
   } catch (e) {
-    alert("Sync failed: " + e.message);
+    showLivePulse("Retry pending");
+  } finally {
+    sess.isLoading = false;
   }
 }
 
@@ -139,6 +170,7 @@ function renderCalendar() {
   grid.querySelectorAll("[data-day]").forEach((el) => {
     el.addEventListener("click", () => {
       sess.selectedDay = el.getAttribute("data-day");
+      syncUrlState();
       loadDash();
     });
   });
@@ -549,5 +581,30 @@ document.getElementById("exportLogsBtn").addEventListener("click", () => {
   );
 });
 
-setInterval(() => { if (sess.cid && sess.pin && !document.hidden) loadDash(); }, 25000);
+
+document.getElementById("todayJumpBtn")?.addEventListener("click", () => {
+  sess.selectedDay = "";
+  const now = new Date();
+  sess.calYear = now.getFullYear();
+  sess.calMonth = now.getMonth();
+  syncUrlState();
+  loadDash();
+});
+
+window.addEventListener("popstate", () => {
+  const params = new URLSearchParams(window.location.search);
+  const dt = /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") || "") ? params.get("date") : "";
+  sess.selectedDay = dt;
+  loadDash();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && sess.cid && sess.pin) loadDash();
+});
+
+window.addEventListener("focus", () => {
+  if (sess.cid && sess.pin) loadDash();
+});
+
+setInterval(() => { if (sess.cid && sess.pin && !document.hidden) loadDash(); }, 8000);
 if (sess.cid && sess.pin) login(sess.cid, sess.pin);

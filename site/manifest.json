@@ -1,7 +1,7 @@
 {
   "name": "Attandance Pro - Shivtrix Enterprises",
   "short_name": "Attandance Pro",
-  "description": "Enterprise Attendance & Patrol Management (Web, Android APK, Windows EXE & iOS)",
+  "description": "Lightning-fast B2B Workforce Attendance & Patrol Suite by Shivtrix Enterprises",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
