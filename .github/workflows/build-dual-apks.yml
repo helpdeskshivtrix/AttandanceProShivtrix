@@ -1,0 +1,61 @@
+name: Build Dual Android APKs (Admin & Staff)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build-dual-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Prepare Web Assets
+        run: |
+          mkdir -p www
+          if [ -d "./site" ]; then
+            cp -r ./site/* ./www/
+          else
+            cp -r *.html *.js *.css *.json icons ./www/ 2>/dev/null || true
+          fi
+
+      - name: Build Staff APK
+        run: |
+          mkdir -p staff-app && cd staff-app
+          npm init -y
+          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
+          npx cap init "Attandance Pro Staff" "in.co.shivtrix.attandancepro.staff" --web-dir=../www
+          npx cap add android
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Build Admin APK
+        run: |
+          mkdir -p admin-app && cd admin-app
+          npm init -y
+          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
+          npx cap init "Attandance Pro Admin" "in.co.shivtrix.attandancepro.admin" --web-dir=../www
+          npx cap add android
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Upload Both APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Attandance-Pro-Dual-APKs
+          path: |
+            staff-app/android/app/build/outputs/apk/debug/app-debug.apk
+            admin-app/android/app/build/outputs/apk/debug/app-debug.apk
