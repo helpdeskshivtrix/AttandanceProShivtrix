@@ -1,3 +1,4 @@
+import { createCommsController } from "./webrtc-chat.js";
 import { apiCall, getMasterApiUrl } from "./config.js";
 import { renderQrToCanvas } from "./qr-engine.js";
 
@@ -456,7 +457,7 @@ async function login(cid, pin) {
 
 document.getElementById("loginBtn").addEventListener("click", () => login(document.getElementById("inCid").value, document.getElementById("inPin").value));
 document.getElementById("logoutBtn").addEventListener("click", () => { sessionStorage.clear(); location.reload(); });
-document.getElementById("refreshBtn").addEventListener("click", loadDash);
+document.getElementById("manualSyncBtn").addEventListener("click", loadDash);
 document.getElementById("globalSearch").addEventListener("input", renderEmployeesDash);
 document.getElementById("statusFilter").addEventListener("change", renderEmployeesDash);
 document.getElementById("printQrBtn").addEventListener("click", () => window.print());
@@ -489,7 +490,8 @@ document.getElementById("saveStaffBtn").addEventListener("click", async () => {
       full_name: document.getElementById("sName").value.trim(),
       role: document.getElementById("sRole").value.trim(),
       phone: document.getElementById("sPhone").value.trim(),
-      email: document.getElementById("sEmail").value.trim()
+      email: document.getElementById("sEmail").value.trim(),
+      personal_sheet_id: document.getElementById("sSheetId").value.trim()
     });
     msg("staffMsg", "success", "Employee saved!");
     ["sId", "sName", "sRole", "sPhone", "sEmail"].forEach((id) => { document.getElementById(id).value = ""; });
@@ -606,5 +608,74 @@ window.addEventListener("focus", () => {
   if (sess.cid && sess.pin) loadDash();
 });
 
-setInterval(() => { if (sess.cid && sess.pin && !document.hidden) loadDash(); }, 8000);
+setInterval(() => { if (sess.cid && sess.pin && !document.hidden) loadDash(); }, 40000);
 if (sess.cid && sess.pin) login(sess.cid, sess.pin);
+
+function renderAdminAndStaffQr() {
+  const box = document.getElementById("accessQrGrid");
+  if (!box || !sess.cid) return;
+  box.innerHTML = "";
+  const base = baseUrl();
+  const apiP = encodeURIComponent(getMasterApiUrl());
+  const sid = (document.getElementById("qrStaffTarget")?.value || sess.employees[0]?.staff_id || "EMP-101").trim().toUpperCase();
+
+  const adminQrUrl = `${base}/admin.html?company=${encodeURIComponent(sess.cid)}&api=${apiP}`;
+  const staffQrUrl = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(sid)}&api=${apiP}`;
+
+  [
+    { label: "ADMIN DASHBOARD QR", sub: `${sess.cname} (${sess.cid})`, payload: adminQrUrl },
+    { label: "STAFF APP QR", sub: `${sess.cid} • Staff: ${sid}`, payload: staffQrUrl }
+  ].forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "qr-card";
+    card.innerHTML = `
+      <div class="qh">${item.label}</div>
+      <div style="display:flex; justify-content:center; margin:6px 0;"><canvas></canvas></div>
+      <div class="qnm">${item.sub}</div>
+      <div class="qft">Scan to open directly</div>
+    `;
+    box.appendChild(card);
+    renderQrToCanvas(card.querySelector("canvas"), item.payload, 170);
+  });
+}
+
+document.getElementById("genAccessQrBtn")?.addEventListener("click", renderAdminAndStaffQr);
+
+const adminComms = createCommsController({
+  getCompanyId: () => sess.cid,
+  getSenderId: () => "ADMIN",
+  getSenderName: () => `Admin (${sess.cid})`,
+  getPeerId: () => (document.getElementById("chatPeerInput")?.value || "").trim().toUpperCase() || "ALL",
+  onStatus: (t) => { const el = document.getElementById("rtcStatusLbl"); if (el) el.textContent = t; }
+});
+
+document.getElementById("rtcCallBtn")?.addEventListener("click", () => adminComms.startWebRtcCall(true));
+document.getElementById("rtcHangupBtn")?.addEventListener("click", () => adminComms.hangupWebRtc(true));
+document.getElementById("clearChatBtn")?.addEventListener("click", async () => {
+  await adminComms.clearSessionChat(true);
+  const cb = document.getElementById("adminChatBox");
+  if (cb) cb.innerHTML = "";
+});
+document.getElementById("adminChatSendBtn")?.addEventListener("click", async () => {
+  const inp = document.getElementById("adminChatInput");
+  if (!inp || !inp.value.trim()) return;
+  await adminComms.sendTextMessage(inp.value);
+  inp.value = "";
+  adminComms.pollOnce((msgs) => {
+    const cb = document.getElementById("adminChatBox");
+    if (!cb) return;
+    cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+    cb.scrollTop = cb.scrollHeight;
+  });
+});
+
+setInterval(() => {
+  if (sess.cid && sess.pin && !document.hidden) {
+    adminComms.pollOnce((msgs) => {
+      const cb = document.getElementById("adminChatBox");
+      if (!cb) return;
+      cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+      cb.scrollTop = cb.scrollHeight;
+    });
+  }
+}, 6000);

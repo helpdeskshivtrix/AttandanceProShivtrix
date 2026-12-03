@@ -1,12 +1,14 @@
 /**
- * Attandance Pro - Shivtrix Enterprises (v8.0 Lightning Config)
+ * Attandance Pro - Shivtrix Enterprises (v9.0 Config)
+ * Sync cadence: once every 40 seconds automatically + 1-tap Manual Sync button.
  */
 export const APP_CONFIG = {
   APP_NAME: "Attandance Pro",
   COMPANY_BRAND: "Shivtrix Enterprises",
   SUPPORT_PHONE: "+91 84240 08055",
   MASTER_API_URL: "", // Paste your Google Apps Script /exec URL here
-  REQUEST_TIMEOUT_MS: 15000,
+  AUTO_SYNC_INTERVAL_MS: 40000, // Sync once in 40 seconds
+  REQUEST_TIMEOUT_MS: 16000,
   MAX_GPS_ACCURACY_METERS: 35,
   GPS_WARMUP_TIMEOUT_MS: 10000,
   REQUIRED_BLINKS: 2,
@@ -57,7 +59,7 @@ async function postOnce(url, bodyStr, timeoutMs) {
     }
     return data;
   } catch (err) {
-    if (err.name === "AbortError") throw new Error("Server response timed out. Please retry.");
+    if (err.name === "AbortError") throw new Error("Request timed out. Please retry.");
     if (err.message === "Failed to fetch" || err.message === "Load failed") {
       throw new Error("Connection error reaching server. Check internet or Apps Script Web App access (Anyone).");
     }
@@ -70,7 +72,7 @@ async function postOnce(url, bodyStr, timeoutMs) {
 export async function apiCall(payload) {
   const url = getMasterApiUrl();
   if (!url || !url.startsWith("https://")) {
-    throw new Error("Server URL not set. Paste your /exec URL on the Home screen or in config.js.");
+    throw new Error("Server URL not set. Paste your /exec URL on Home or in config.js.");
   }
   const bodyStr = JSON.stringify(payload);
   try {

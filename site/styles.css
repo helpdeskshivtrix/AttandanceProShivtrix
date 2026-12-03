@@ -388,3 +388,10 @@ input:focus, select:focus { border-color: var(--primary); }
 .qr-box video { width: 100% !important; height: auto !important; object-fit: cover; transform: none !important; }
 .cam-box { width: 100%; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 1 / 1; }
 #sVid { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+
+/* Quick Chat & WebRTC Direct Call */
+.chat-box { max-height: 220px; overflow-y: auto; background: var(--page-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.chat-msg { background: #ffffff; border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; font-size: 0.8rem; }
+.chat-msg.mine { background: #dbeafe; border-color: #93c5fd; align-self: flex-end; }
+.rtc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.rtc-vid { width: 100%; border-radius: 10px; background: #0f172a; aspect-ratio: 4 / 3; object-fit: cover; }

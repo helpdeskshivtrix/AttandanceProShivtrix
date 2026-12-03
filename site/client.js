@@ -1,3 +1,4 @@
+import { createCommsController } from "./webrtc-chat.js";
 import { APP_CONFIG, apiCall } from "./config.js";
 
 if ("serviceWorker" in navigator) {
@@ -163,7 +164,7 @@ function enterApp() {
   document.getElementById("cSub").textContent = `Attandance Pro • ${st.sess.company.company_id}`;
   document.getElementById("pName").textContent = `${st.sess.staff.full_name} (${st.sess.staff.role})`;
   document.getElementById("authCard").classList.add("hidden");
-  ["staffBar", "notifCard", "scanCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
+  ["staffBar", "notifCard", "scanCard", "staffCommsCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
 
   applyShiftStateUI(st.sess.shift_state);
   renderNotifs(st.sess.notifications);
@@ -570,3 +571,45 @@ document.getElementById("nextBtn").addEventListener("click", () => {
 
 updateNet();
 if (st.sess) enterApp();
+
+const staffComms = createCommsController({
+  getCompanyId: () => st.sess?.company?.company_id || "",
+  getSenderId: () => st.sess?.staff?.staff_id || "",
+  getSenderName: () => st.sess?.staff?.full_name || "Staff",
+  getPeerId: () => "ADMIN",
+  onStatus: (t) => { const el = document.getElementById("staffRtcStatus"); if (el) el.textContent = t; }
+});
+
+document.getElementById("staffRtcCallBtn")?.addEventListener("click", () => staffComms.startWebRtcCall(true));
+document.getElementById("staffRtcHangupBtn")?.addEventListener("click", () => staffComms.hangupWebRtc(true));
+document.getElementById("staffClearChatBtn")?.addEventListener("click", async () => {
+  await staffComms.clearSessionChat(true);
+  const cb = document.getElementById("staffChatBox");
+  if (cb) cb.innerHTML = "";
+});
+document.getElementById("staffChatSendBtn")?.addEventListener("click", async () => {
+  const inp = document.getElementById("staffChatInput");
+  if (!inp || !inp.value.trim()) return;
+  await staffComms.sendTextMessage(inp.value);
+  inp.value = "";
+  staffComms.pollOnce((msgs) => {
+    const cb = document.getElementById("staffChatBox");
+    if (!cb) return;
+    cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === st.sess?.staff?.staff_id ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+    cb.scrollTop = cb.scrollHeight;
+  });
+});
+
+// Sync once every 40 seconds (40,000 ms)
+setInterval(() => {
+  if (st.sess && !document.hidden) {
+    refreshSessionLive();
+    syncQueue();
+    staffComms.pollOnce((msgs) => {
+      const cb = document.getElementById("staffChatBox");
+      if (!cb) return;
+      cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === st.sess?.staff?.staff_id ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+      cb.scrollTop = cb.scrollHeight;
+    });
+  }
+}, APP_CONFIG.AUTO_SYNC_INTERVAL_MS);

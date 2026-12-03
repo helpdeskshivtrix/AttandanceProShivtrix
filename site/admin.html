@@ -71,7 +71,7 @@
             <input type="text" id="globalSearch" placeholder="Search here" />
             <span>&#128269;</span>
           </div>
-          <button id="refreshBtn" class="btn-sm primary" type="button">Refresh</button>
+          <button id="manualSyncBtn" class="btn-sm primary" type="button">Manual Sync (40s Auto)</button>
         </div>
       </div>
 
@@ -160,6 +160,7 @@
           <div><label class="lbl" for="sRole">Designation / Role</label><input type="text" id="sRole" placeholder="Security Guard" /></div>
           <div><label class="lbl" for="sPhone">Phone (For Call / WhatsApp)</label><input type="text" id="sPhone" placeholder="+91 98..." /></div>
           <div><label class="lbl" for="sEmail">Email</label><input type="email" id="sEmail" placeholder="staff@gmail.com" /></div>
+          <div><label class="lbl" for="sSheetId">User Personal Google Sheet ID/URL</label><input type="text" id="sSheetId" placeholder="Optional per-user Sheet ID" /></div>
           <div style="display:flex; align-items:flex-end;"><button id="saveStaffBtn" class="btn primary" style="margin-bottom:10px;" type="button">+ Save Employee</button></div>
         </div>
         <div id="staffMsg" class="alert info hidden"></div>
@@ -188,7 +189,14 @@
             <button id="printQrBtn" class="btn-sm orange" type="button">Print A4 Sheet</button>
           </div>
         </div>
-        <div id="qrGrid" class="qr-grid"></div>
+        <div id="qrGrid" class="qr-grid"></div>          <div style="margin-top:18px;">
+            <h3>Admin &amp; Staff Login QR Codes</h3>
+            <div class="g2">
+              <div><label class="lbl" for="qrStaffTarget">Select Staff for Staff QR</label><input type="text" id="qrStaffTarget" placeholder="EMP-101" /></div>
+              <div style="display:flex; align-items:flex-end;"><button id="genAccessQrBtn" class="btn primary" style="margin-bottom:10px;" type="button">Generate Admin &amp; Staff QR</button></div>
+            </div>
+            <div id="accessQrGrid" class="qr-grid"></div>
+          </div>
       </section>
 
       <!-- VIEW 4: REPORTS & 7-DAY BACKUP -->
@@ -231,6 +239,31 @@
         <button id="sendAlertBtn" class="btn primary" type="button">Broadcast In-App Notification</button>
         <div id="alertSendMsg" class="alert info hidden"></div>
 
+        <h3 style="margin-top:18px;">Live Activity &amp; Alert Feed</h3>
+                <div class="card" style="margin-top:16px; background:var(--page-bg);">
+          <h3>Direct WebRTC Call &amp; Quick Chat (Auto-Deletes After Session / 7 Days)</h3>
+          <div class="g2">
+            <div>
+              <label class="lbl" for="chatPeerInput">Chat / Call Target Staff ID</label>
+              <input type="text" id="chatPeerInput" placeholder="EMP-101" />
+            </div>
+            <div style="display:flex; gap:6px; align-items:flex-end; margin-bottom:10px; flex-wrap:wrap;">
+              <button id="rtcCallBtn" class="btn-sm green" type="button">&#128222; WebRTC Call</button>
+              <button id="rtcHangupBtn" class="btn-sm danger" type="button">Hang Up</button>
+              <button id="clearChatBtn" class="btn-sm orange" type="button">End &amp; Delete Session Chat</button>
+            </div>
+          </div>
+          <div id="rtcStatusLbl" class="small muted" style="margin-bottom:6px;">Call idle</div>
+          <div class="rtc-grid">
+            <video id="rtcLocalVideo" class="rtc-vid" autoplay playsinline muted></video>
+            <video id="rtcRemoteVideo" class="rtc-vid" autoplay playsinline></video>
+          </div>
+          <div id="adminChatBox" class="chat-box"></div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="adminChatInput" placeholder="Type quick message..." style="margin-bottom:0;" />
+            <button id="adminChatSendBtn" class="btn-sm primary" type="button">Send</button>
+          </div>
+        </div>
         <h3 style="margin-top:18px;">Live Activity &amp; Alert Feed</h3>
         <div id="notifFeed" class="emp-list"></div>
       </section>
