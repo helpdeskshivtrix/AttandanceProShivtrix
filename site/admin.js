@@ -132,6 +132,7 @@ async function loadDash() {
     setRing("ringLeave", "pctLeave", d.kpis.leave_pct);
 
     renderCalendar();
+    syncCalendarNoteUI();
     renderEmployeesDash();
     renderTopWorkers();
     renderLeaveManager();
@@ -146,6 +147,44 @@ async function loadDash() {
     sess.isLoading = false;
   }
 }
+
+
+function formatClock60Hours(decimalHours) {
+  const totalMinutes = Math.max(0, Math.round((Number(decimalHours) || 0) * 60));
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${hrs}h ${String(mins).padStart(2, "0")}m`;
+}
+
+const CAL_NOTES_KEY = "attpro_cal_notes_v1";
+function getCalNotesMap() {
+  try { return JSON.parse(localStorage.getItem(CAL_NOTES_KEY) || "{}"); } catch (_) { return {}; }
+}
+function saveCalNotesMap(m) {
+  try { localStorage.setItem(CAL_NOTES_KEY, JSON.stringify(m)); } catch (_) {}
+}
+function syncCalendarNoteUI() {
+  const day = sess.selectedDay || new Date().toISOString().slice(0, 10);
+  const lbl = document.getElementById("calNoteDateLbl");
+  const inp = document.getElementById("calNoteInput");
+  const stEl = document.getElementById("calNoteStatus");
+  if (lbl) lbl.textContent = day;
+  const map = getCalNotesMap();
+  if (inp) inp.value = map[day] || "";
+  if (stEl) stEl.textContent = map[day] ? "Note saved" : "No note for date";
+}
+document.getElementById("saveCalNoteBtn")?.addEventListener("click", () => {
+  const day = sess.selectedDay || new Date().toISOString().slice(0, 10);
+  const inp = document.getElementById("calNoteInput");
+  const stEl = document.getElementById("calNoteStatus");
+  const map = getCalNotesMap();
+  const val = (inp?.value || "").trim();
+  if (val) map[day] = val;
+  else delete map[day];
+  saveCalNotesMap(map);
+  if (stEl) stEl.textContent = val ? "Saved" : "Cleared";
+  renderCalendar();
+});
 
 function renderCalendar() {
   const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -163,14 +202,16 @@ function renderCalendar() {
     const mm = String(sess.calMonth + 1).padStart(2, "0");
     const dd = String(day).padStart(2, "0");
     const key = `${sess.calYear}-${mm}-${dd}`;
+    const notesMap = getCalNotesMap();
     const isSel = key === sess.selectedDay;
-    const hasData = Boolean(sess.activeDates[key]);
+    const hasData = Boolean(sess.activeDates[key] || notesMap[key]);
     html += `<div class="cal-day ${isSel ? "selected" : ""} ${hasData ? "has-data" : ""}" data-day="${key}">${day}</div>`;
   }
   grid.innerHTML = html;
   grid.querySelectorAll("[data-day]").forEach((el) => {
     el.addEventListener("click", () => {
       sess.selectedDay = el.getAttribute("data-day");
+      syncCalendarNoteUI();
       syncUrlState();
       loadDash();
     });
@@ -218,11 +259,11 @@ function renderEmployeesDash() {
         <div class="metric-lbl">Status</div>
       </div>
       <div>
-        <div class="metric-val">${e.working_hours.toFixed(2)} hours</div>
+        <div class="metric-val">${formatClock60Hours(e.working_hours)}</div>
         <div class="metric-lbl">Working</div>
       </div>
       <div>
-        <div class="metric-val">${e.outside_hours.toFixed(2)} hours</div>
+        <div class="metric-val">${formatClock60Hours(e.outside_hours)}</div>
         <div class="metric-lbl">Outside</div>
       </div>
       <div style="display:flex; gap:6px; justify-content:flex-end;">
@@ -248,7 +289,7 @@ function renderTopWorkers() {
           <div class="emp-role" style="font-size:0.7rem;">${w.role}</div>
         </div>
       </div>
-      <div class="small" style="font-weight:700; color:#475569;">&#128337; ${w.working_hours} hrs</div>
+      <div class="small" style="font-weight:700; color:#475569;">&#128337; ${formatClock60Hours(w.working_hours)}</div>
     </div>
   `).join("");
 }

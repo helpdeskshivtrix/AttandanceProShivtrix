@@ -258,11 +258,8 @@
             <button id="adminChatSendBtn" class="btn-sm primary" type="button">Send</button>
           </div>
         </div>
-          <div id="rtcStatusLbl" class="small muted" style="margin-bottom:6px;">Call idle</div>
-          <div class="rtc-grid">
-            <video id="rtcLocalVideo" class="rtc-vid" autoplay playsinline muted></video>
-            <video id="rtcRemoteVideo" class="rtc-vid" autoplay playsinline></video>
-          </div>
+          
+          
           <div id="adminChatBox" class="chat-box"></div>
           <div style="display:flex; gap:8px;">
             <input type="text" id="adminChatInput" placeholder="Type quick message..." style="margin-bottom:0;" />
@@ -283,6 +280,14 @@
           <button id="calNextBtn" class="cal-nav" type="button">&gt;</button>
         </div>
         <div class="cal-grid" id="calGrid"></div>
+        <div style="margin-top:10px; background:var(--page-bg); padding:10px; border-radius:10px;">
+          <label class="lbl" for="calNoteInput" style="margin-bottom:4px;">Note for <span id="calNoteDateLbl">Selected Date</span></label>
+          <input type="text" id="calNoteInput" placeholder="Write date note..." style="margin-bottom:6px; padding:7px 9px; font-size:0.8rem;" />
+          <div style="display:flex; gap:6px; align-items:center; justify-content:space-between;">
+            <button id="saveCalNoteBtn" class="btn-sm primary" type="button">Save Note</button>
+            <span id="calNoteStatus" class="small muted">Saved locally</span>
+          </div>
+        </div>
       </div>
 
       <div>

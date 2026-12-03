@@ -107,7 +107,8 @@ async function updQ() {
 function applyShiftStateUI(shiftState) {
   if (!shiftState) return;
   document.getElementById("shiftStateLbl").textContent = shiftState.status_label || shiftState.state;
-  document.getElementById("workHrsLbl").textContent = `${Number(shiftState.working_hours || 0).toFixed(2)} hrs`;
+  const totMin = Math.max(0, Math.round((Number(shiftState.working_hours || 0)) * 60));
+  document.getElementById("workHrsLbl").textContent = `${Math.floor(totMin / 60)}h ${String(totMin % 60).padStart(2, "0")}m`;
 
   const allowed = shiftState.allowed_actions || [];
   const btnIn = document.getElementById("btnCheckIn");
