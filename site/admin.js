@@ -1,4 +1,5 @@
 import { apiCall, getMasterApiUrl } from "./config.js";
+import { renderQrToCanvas } from "./qr-engine.js";
 
 const qp = new URLSearchParams(window.location.search);
 const sess = {
@@ -217,9 +218,19 @@ function renderCps() {
       <div class="qid">${c.checkpoint_id}</div>
       <div class="qnm">${c.checkpoint_name}</div>
       <div class="qft">Scan within ${c.radius_m}m &bull; Attandance Pro - Shivtrix Enterprises</div>
+      <div class="no-print" style="margin-top:8px;">
+        <button type="button" class="btn-sm primary" data-dlqr="${c.checkpoint_id}">Download QR PNG</button>
+      </div>
     `;
     grid.appendChild(card);
-    if (window.QRCode) window.QRCode.toCanvas(card.querySelector("canvas"), c.checkpoint_id, { width: 165, margin: 1 });
+    const cvs = card.querySelector("canvas");
+    renderQrToCanvas(cvs, c.checkpoint_id, 180);
+    card.querySelector("[data-dlqr]").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = cvs.toDataURL("image/png");
+      a.download = `${sess.cid}_${c.checkpoint_id}_QR.png`;
+      a.click();
+    });
   });
 
   tb.querySelectorAll("[data-del]").forEach((b) => {
