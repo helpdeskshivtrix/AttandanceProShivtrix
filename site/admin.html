@@ -241,21 +241,23 @@
 
         <h3 style="margin-top:18px;">Live Activity &amp; Alert Feed</h3>
                 <div class="card" style="margin-top:16px; background:var(--page-bg);">
-          <h3>Direct WebRTC Call &amp; Quick Chat (Auto-Deletes After Session / 7 Days)</h3>
+          <h3>Quick Chat (Auto-Deletes After Session / 7 Days)</h3>
           <div class="g2">
             <div>
-              <label class="lbl" for="chatPeerInput">Chat / Call Target Staff ID</label>
-              <input type="text" id="chatPeerInput" placeholder="EMP-101" />
+              <label class="lbl" for="chatPeerInput">Target Staff ID (or ALL for Broadcast)</label>
+              <input type="text" id="chatPeerInput" value="ALL" placeholder="EMP-101 or ALL" />
             </div>
             <div style="display:flex; gap:6px; align-items:flex-end; margin-bottom:10px; flex-wrap:wrap;">
-              <button id="rtcVoiceCallBtn" class="btn-sm green" type="button">&#128222; Voice Call</button>
-              <button id="rtcVideoCallBtn" class="btn-sm primary" type="button">&#127909; Video Call</button>
-              <button id="rtcMicBtn" class="btn-sm" type="button">Mic</button>
-              <button id="rtcCamBtn" class="btn-sm" type="button">Cam</button>
-              <button id="rtcHangupBtn" class="btn-sm danger" type="button">Hang Up</button>
               <button id="clearChatBtn" class="btn-sm orange" type="button">End &amp; Delete Session Chat</button>
             </div>
           </div>
+          <div id="chatStatusLbl" class="small muted" style="margin-bottom:6px;">Chat ready</div>
+          <div id="adminChatBox" class="chat-box"></div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="adminChatInput" placeholder="Type quick message to staff or ALL..." style="margin-bottom:0;" />
+            <button id="adminChatSendBtn" class="btn-sm primary" type="button">Send</button>
+          </div>
+        </div>
           <div id="rtcStatusLbl" class="small muted" style="margin-bottom:6px;">Call idle</div>
           <div class="rtc-grid">
             <video id="rtcLocalVideo" class="rtc-vid" autoplay playsinline muted></video>

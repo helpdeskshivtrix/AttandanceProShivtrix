@@ -1,6 +1,6 @@
 /**
- * Self-Contained ISO/IEC 18004 QR Code Generator (Versions 1–10, EC Level M, Byte Mode)
- * Verified against OpenCV QRCodeDetector — 100% offline, zero CDN dependencies.
+ * High-Capacity ISO/IEC 18004 QR Code Generator (Versions 1-25, EC Level L, Byte Mode)
+ * Handles full deep-link URLs with encoded /exec query parameters without capacity overflow.
  */
 
 const EXP = new Uint8Array(256);
@@ -49,29 +49,49 @@ function rsEncode(data, eccLen) {
   return res.slice(data.length);
 }
 
-const VER_M = {
-  1:  [26,  10, 1, 16, 0, 0,  []],
-  2:  [44,  16, 1, 28, 0, 0,  [6, 18]],
-  3:  [70,  26, 1, 44, 0, 0,  [6, 22]],
-  4:  [100, 18, 2, 32, 0, 0,  [6, 26]],
-  5:  [134, 24, 2, 43, 0, 0,  [6, 30]],
-  6:  [172, 16, 4, 27, 0, 0,  [6, 34]],
-  7:  [196, 18, 4, 31, 0, 0,  [6, 22, 38]],
-  8:  [242, 22, 2, 38, 2, 39, [6, 24, 42]],
-  9:  [292, 22, 3, 36, 2, 37, [6, 26, 46]],
-  10: [346, 26, 4, 43, 1, 44, [6, 28, 50]]
+const VER_L = {
+  1:  [26,  7,  1, 19,  0, 0,   []],
+  2:  [44,  10, 1, 34,  0, 0,   [6, 18]],
+  3:  [70,  15, 1, 55,  0, 0,   [6, 22]],
+  4:  [100, 20, 1, 80,  0, 0,   [6, 26]],
+  5:  [134, 26, 1, 108, 0, 0,   [6, 30]],
+  6:  [172, 18, 2, 68,  0, 0,   [6, 34]],
+  7:  [196, 20, 2, 78,  0, 0,   [6, 22, 38]],
+  8:  [242, 24, 2, 97,  0, 0,   [6, 24, 42]],
+  9:  [292, 30, 2, 116, 0, 0,   [6, 26, 46]],
+  10: [346, 18, 2, 68,  2, 69,  [6, 28, 50]],
+  11: [404, 20, 4, 81,  0, 0,   [6, 30, 54]],
+  12: [466, 24, 2, 92,  2, 93,  [6, 32, 58]],
+  13: [532, 26, 4, 107, 0, 0,   [6, 34, 62]],
+  14: [581, 30, 3, 115, 1, 116, [6, 26, 46, 66]],
+  15: [655, 22, 5, 87,  1, 88,  [6, 26, 48, 70]],
+  16: [733, 24, 5, 98,  1, 99,  [6, 26, 50, 74]],
+  17: [815, 28, 1, 107, 5, 108, [6, 30, 54, 78]],
+  18: [901, 30, 5, 120, 1, 121, [6, 30, 56, 82]],
+  19: [991, 28, 3, 113, 4, 114, [6, 30, 58, 86]],
+  20: [1085,28, 3, 107, 5, 108, [6, 34, 62, 90]],
+  21: [1156,28, 4, 116, 4, 117, [6, 28, 50, 72, 94]],
+  22: [1258,28, 2, 111, 7, 112, [6, 26, 50, 74, 98]],
+  23: [1364,30, 4, 121, 5, 122, [6, 30, 54, 78, 102]],
+  24: [1474,30, 6, 117, 4, 118, [6, 28, 54, 80, 106]],
+  25: [1588,26, 8, 106, 4, 107, [6, 32, 58, 84, 110]]
 };
 
-const FORMAT_M = [0x5412, 0x5125, 0x5E7C, 0x5B4B, 0x45F9, 0x40CE, 0x4F97, 0x4AA0];
-const VERSION_BITS = { 7: 0x07C94, 8: 0x085BC, 9: 0x09A99, 10: 0x0A4D3 };
+const FORMAT_L = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
+const VERSION_BITS = {
+  7: 0x07C94, 8: 0x085BC, 9: 0x09A99, 10: 0x0A4D3, 11: 0x0BBF6, 12: 0x0C762,
+  13: 0x0D847, 14: 0x0E60D, 15: 0x0F928, 16: 0x10B78, 17: 0x1145D, 18: 0x12A17,
+  19: 0x13532, 20: 0x149A6, 21: 0x15683, 22: 0x168C9, 23: 0x177EC, 24: 0x18EC4,
+  25: 0x191E1
+};
 
 export function encodeQrMatrix(text) {
   const raw = new TextEncoder().encode(String(text));
   const nBytes = raw.length;
   let ver = null;
 
-  for (let v = 1; v <= 10; v++) {
-    const [, , b1, d1, b2, d2] = VER_M[v];
+  for (let v = 1; v <= 25; v++) {
+    const [, , b1, d1, b2, d2] = VER_L[v];
     const cap = b1 * d1 + b2 * d2;
     const lenBits = v <= 9 ? 8 : 16;
     if (4 + lenBits + nBytes * 8 <= cap * 8) {
@@ -79,9 +99,9 @@ export function encodeQrMatrix(text) {
       break;
     }
   }
-  if (!ver) throw new Error("Checkpoint ID too long for QR code");
+  if (!ver) throw new Error("URL payload exceeds QR Version 25 byte capacity");
 
-  const [, eccLen, b1, d1, b2, d2, alignPos] = VER_M[ver];
+  const [, eccLen, b1, d1, b2, d2, alignPos] = VER_L[ver];
   const dataCap = b1 * d1 + b2 * d2;
   const lenBits = ver <= 9 ? 8 : 16;
 
@@ -258,8 +278,7 @@ export function encodeQrMatrix(text) {
       }
     }
 
-    // ISO/IEC 18004 MSB-first format info placement
-    const fmt = FORMAT_M[maskId];
+    const fmt = FORMAT_L[maskId];
     for (let i = 0; i < 15; i++) {
       const bit = (fmt >> (14 - i)) & 1;
       const [r1, c1] = topLeftCoords[i];
@@ -326,11 +345,12 @@ export function encodeQrMatrix(text) {
 }
 
 export function renderQrToCanvas(canvas, text, targetPx = 190) {
+  if (!canvas) return;
   const mat = encodeQrMatrix(text);
   const count = mat.length;
   const quiet = 4;
   const totalModules = count + quiet * 2;
-  const scale = Math.max(5, Math.floor(targetPx / totalModules));
+  const scale = Math.max(2, Math.floor(targetPx / totalModules));
   const finalSize = totalModules * scale;
 
   canvas.width = finalSize;

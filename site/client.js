@@ -1,4 +1,4 @@
-import { createWhatsTrixCallEngine } from "./webrtc-chat.js";
+import { createQuickChatController } from "./webrtc-chat.js";
 import { APP_CONFIG, apiCall } from "./config.js";
 
 if ("serviceWorker" in navigator) {
@@ -572,35 +572,31 @@ document.getElementById("nextBtn").addEventListener("click", () => {
 updateNet();
 if (st.sess) enterApp();
 
-const staffComms = createWhatsTrixCallEngine({
+const renderStaffChat = (msgs) => {
+  const cb = document.getElementById("staffChatBox");
+  if (!cb) return;
+  const mySid = String(st.sess?.staff?.staff_id || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
+  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === mySid ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+  cb.scrollTop = cb.scrollHeight;
+};
+
+const staffComms = createQuickChatController({
   getCompanyId: () => st.sess?.company?.company_id || "",
   getSenderId: () => st.sess?.staff?.staff_id || "",
   getSenderName: () => st.sess?.staff?.full_name || "Staff",
   getPeerId: () => "ADMIN",
-  onStatus: (t) => { const el = document.getElementById("staffRtcStatus"); if (el) el.textContent = t; }
+  onStatus: (t) => { const el = document.getElementById("staffChatStatus"); if (el) el.textContent = t; },
+  onTextMessages: renderStaffChat
 });
 
-document.getElementById("staffVoiceCallBtn")?.addEventListener("click", () => staffComms.startCall("voice"));
-document.getElementById("staffVideoCallBtn")?.addEventListener("click", () => staffComms.startCall("video"));
-document.getElementById("staffMicBtn")?.addEventListener("click", () => staffComms.togMic());
-document.getElementById("staffCamBtn")?.addEventListener("click", () => staffComms.togCam());
-document.getElementById("staffRtcHangupBtn")?.addEventListener("click", () => staffComms.endCall(true));
 document.getElementById("staffClearChatBtn")?.addEventListener("click", async () => {
-  await staffComms.clearSessionChat(true);
-  const cb = document.getElementById("staffChatBox");
-  if (cb) cb.innerHTML = "";
+  await staffComms.clearSessionChat();
 });
 document.getElementById("staffChatSendBtn")?.addEventListener("click", async () => {
   const inp = document.getElementById("staffChatInput");
   if (!inp || !inp.value.trim()) return;
   await staffComms.sendTextMessage(inp.value);
   inp.value = "";
-  staffComms.pollOnce((msgs) => {
-    const cb = document.getElementById("staffChatBox");
-    if (!cb) return;
-    cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === st.sess?.staff?.staff_id ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
-    cb.scrollTop = cb.scrollHeight;
-  });
 });
 
 // Sync once every 40 seconds (40,000 ms)
@@ -608,11 +604,6 @@ setInterval(() => {
   if (st.sess && !document.hidden) {
     refreshSessionLive();
     syncQueue();
-    staffComms.pollOnce((msgs) => {
-      const cb = document.getElementById("staffChatBox");
-      if (!cb) return;
-      cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === st.sess?.staff?.staff_id ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
-      cb.scrollTop = cb.scrollHeight;
-    });
+    staffComms.pollOnce();
   }
 }, APP_CONFIG.AUTO_SYNC_INTERVAL_MS);

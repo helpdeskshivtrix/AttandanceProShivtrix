@@ -1,4 +1,4 @@
-import { createWhatsTrixCallEngine } from "./webrtc-chat.js";
+import { createQuickChatController } from "./webrtc-chat.js";
 import { apiCall, getMasterApiUrl } from "./config.js";
 import { renderQrToCanvas } from "./qr-engine.js";
 
@@ -616,15 +616,17 @@ function renderAdminAndStaffQr() {
   if (!box || !sess.cid) return;
   box.innerHTML = "";
   const base = baseUrl();
-  const apiP = encodeURIComponent(getMasterApiUrl());
-  const sid = (document.getElementById("qrStaffTarget")?.value || sess.employees[0]?.staff_id || "EMP-101").trim().toUpperCase();
+  const apiUrl = getMasterApiUrl() || "https://script.google.com/macros/s/AKfycbwz4b5xNufMJ6BxJVdn7Jx28XsqmOU-DDPcsMAWUwIXCOqvB8jsvCuJ0wSuoNgD-AoDrA/exec";
+  const apiP = encodeURIComponent(apiUrl);
+  const rawSid = (document.getElementById("qrStaffTarget")?.value || sess.employees[0]?.staff_id || "44").trim();
+  const sid = rawSid.toUpperCase();
 
   const adminQrUrl = `${base}/admin.html?company=${encodeURIComponent(sess.cid)}&api=${apiP}`;
   const staffQrUrl = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(sid)}&api=${apiP}`;
 
   [
-    { label: "ADMIN DASHBOARD QR", sub: `${sess.cname} (${sess.cid})`, payload: adminQrUrl },
-    { label: "STAFF APP QR", sub: `${sess.cid} • Staff: ${sid}`, payload: staffQrUrl }
+    { label: "ADMIN URL QR", sub: `${sess.cname} (${sess.cid})`, payload: adminQrUrl, file: `${sess.cid}_ADMIN_URL_QR.png` },
+    { label: "STAFF URL QR", sub: `${sess.cid} • Staff: ${sid}`, payload: staffQrUrl, file: `${sess.cid}_${sid}_STAFF_URL_QR.png` }
   ].forEach((item) => {
     const card = document.createElement("div");
     card.className = "qr-card";
@@ -632,53 +634,56 @@ function renderAdminAndStaffQr() {
       <div class="qh">${item.label}</div>
       <div style="display:flex; justify-content:center; margin:6px 0;"><canvas></canvas></div>
       <div class="qnm">${item.sub}</div>
+      <div class="small muted" style="word-break:break-all; margin-top:4px;">${item.payload}</div>
       <div class="qft">Scan to open directly</div>
+      <div class="no-print" style="margin-top:8px;"><button type="button" class="btn-sm primary">Download QR PNG</button></div>
     `;
     box.appendChild(card);
-    renderQrToCanvas(card.querySelector("canvas"), item.payload, 170);
+    const cvs = card.querySelector("canvas");
+    try {
+      renderQrToCanvas(cvs, item.payload, 190);
+    } catch (err) {
+      card.insertAdjacentHTML("beforeend", `<div class="alert error">${err.message}</div>`);
+    }
+    card.querySelector("button")?.addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = cvs.toDataURL("image/png");
+      a.download = item.file;
+      a.click();
+    });
   });
 }
 
 document.getElementById("genAccessQrBtn")?.addEventListener("click", renderAdminAndStaffQr);
 
-const adminComms = createWhatsTrixCallEngine({
+const renderAdminChat = (msgs) => {
+  const cb = document.getElementById("adminChatBox");
+  if (!cb) return;
+  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${m.sender_name} &rarr; ${m.peer_id}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+  cb.scrollTop = cb.scrollHeight;
+};
+
+const adminComms = createQuickChatController({
   getCompanyId: () => sess.cid,
   getSenderId: () => "ADMIN",
   getSenderName: () => `Admin (${sess.cid})`,
-  getPeerId: () => (document.getElementById("chatPeerInput")?.value || "").trim().toUpperCase() || "ALL",
-  onStatus: (t) => { const el = document.getElementById("rtcStatusLbl"); if (el) el.textContent = t; }
+  getPeerId: () => (document.getElementById("chatPeerInput")?.value || "ALL").trim().toUpperCase(),
+  onStatus: (t) => { const el = document.getElementById("chatStatusLbl"); if (el) el.textContent = t; },
+  onTextMessages: renderAdminChat
 });
 
-document.getElementById("rtcVoiceCallBtn")?.addEventListener("click", () => adminComms.startCall("voice"));
-document.getElementById("rtcVideoCallBtn")?.addEventListener("click", () => adminComms.startCall("video"));
-document.getElementById("rtcMicBtn")?.addEventListener("click", () => adminComms.togMic());
-document.getElementById("rtcCamBtn")?.addEventListener("click", () => adminComms.togCam());
-document.getElementById("rtcHangupBtn")?.addEventListener("click", () => adminComms.endCall(true));
 document.getElementById("clearChatBtn")?.addEventListener("click", async () => {
-  await adminComms.clearSessionChat(true);
-  const cb = document.getElementById("adminChatBox");
-  if (cb) cb.innerHTML = "";
+  await adminComms.clearSessionChat();
 });
 document.getElementById("adminChatSendBtn")?.addEventListener("click", async () => {
   const inp = document.getElementById("adminChatInput");
   if (!inp || !inp.value.trim()) return;
   await adminComms.sendTextMessage(inp.value);
   inp.value = "";
-  adminComms.pollOnce((msgs) => {
-    const cb = document.getElementById("adminChatBox");
-    if (!cb) return;
-    cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
-    cb.scrollTop = cb.scrollHeight;
-  });
 });
 
 setInterval(() => {
   if (sess.cid && sess.pin && !document.hidden) {
-    adminComms.pollOnce((msgs) => {
-      const cb = document.getElementById("adminChatBox");
-      if (!cb) return;
-      cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
-      cb.scrollTop = cb.scrollHeight;
-    });
+    adminComms.pollOnce();
   }
-}, 6000);
+}, 8000);

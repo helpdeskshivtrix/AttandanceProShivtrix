@@ -84,21 +84,10 @@
 
         <section id="staffCommsCard" class="mob-card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong style="font-size:0.84rem; color:#1e2139;">&#128172; Quick Chat &amp; Direct WebRTC Call</strong>
+        <strong style="font-size:0.84rem; color:#1e2139;">&#128172; Quick Chat with Admin</strong>
         <button id="staffClearChatBtn" class="btn-sm danger" type="button">End Session Chat</button>
       </div>
-      <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
-        <button id="staffVoiceCallBtn" class="btn-sm green" type="button">&#128222; Voice Call</button>
-        <button id="staffVideoCallBtn" class="btn-sm primary" type="button">&#127909; Video Call</button>
-        <button id="staffMicBtn" class="btn-sm" type="button">Mic</button>
-        <button id="staffCamBtn" class="btn-sm" type="button">Cam</button>
-        <button id="staffRtcHangupBtn" class="btn-sm danger" type="button">Hang Up</button>
-      </div>
-      <div id="staffRtcStatus" class="small muted" style="margin-bottom:6px;">Call idle</div>
-      <div class="rtc-grid">
-        <video id="rtcLocalVideo" class="rtc-vid" autoplay playsinline muted></video>
-        <video id="rtcRemoteVideo" class="rtc-vid" autoplay playsinline></video>
-      </div>
+      <div id="staffChatStatus" class="small muted" style="margin-bottom:6px;">Chat ready</div>
       <div id="staffChatBox" class="chat-box"></div>
       <div style="display:flex; gap:6px;">
         <input type="text" id="staffChatInput" placeholder="Message Admin..." style="margin-bottom:0;" />
