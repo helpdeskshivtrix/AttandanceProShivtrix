@@ -1,4 +1,4 @@
-import { createCommsController } from "./webrtc-chat.js";
+import { createWhatsTrixCallEngine } from "./webrtc-chat.js";
 import { APP_CONFIG, apiCall } from "./config.js";
 
 if ("serviceWorker" in navigator) {
@@ -572,7 +572,7 @@ document.getElementById("nextBtn").addEventListener("click", () => {
 updateNet();
 if (st.sess) enterApp();
 
-const staffComms = createCommsController({
+const staffComms = createWhatsTrixCallEngine({
   getCompanyId: () => st.sess?.company?.company_id || "",
   getSenderId: () => st.sess?.staff?.staff_id || "",
   getSenderName: () => st.sess?.staff?.full_name || "Staff",
@@ -580,8 +580,11 @@ const staffComms = createCommsController({
   onStatus: (t) => { const el = document.getElementById("staffRtcStatus"); if (el) el.textContent = t; }
 });
 
-document.getElementById("staffRtcCallBtn")?.addEventListener("click", () => staffComms.startWebRtcCall(true));
-document.getElementById("staffRtcHangupBtn")?.addEventListener("click", () => staffComms.hangupWebRtc(true));
+document.getElementById("staffVoiceCallBtn")?.addEventListener("click", () => staffComms.startCall("voice"));
+document.getElementById("staffVideoCallBtn")?.addEventListener("click", () => staffComms.startCall("video"));
+document.getElementById("staffMicBtn")?.addEventListener("click", () => staffComms.togMic());
+document.getElementById("staffCamBtn")?.addEventListener("click", () => staffComms.togCam());
+document.getElementById("staffRtcHangupBtn")?.addEventListener("click", () => staffComms.endCall(true));
 document.getElementById("staffClearChatBtn")?.addEventListener("click", async () => {
   await staffComms.clearSessionChat(true);
   const cb = document.getElementById("staffChatBox");

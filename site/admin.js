@@ -1,4 +1,4 @@
-import { createCommsController } from "./webrtc-chat.js";
+import { createWhatsTrixCallEngine } from "./webrtc-chat.js";
 import { apiCall, getMasterApiUrl } from "./config.js";
 import { renderQrToCanvas } from "./qr-engine.js";
 
@@ -641,7 +641,7 @@ function renderAdminAndStaffQr() {
 
 document.getElementById("genAccessQrBtn")?.addEventListener("click", renderAdminAndStaffQr);
 
-const adminComms = createCommsController({
+const adminComms = createWhatsTrixCallEngine({
   getCompanyId: () => sess.cid,
   getSenderId: () => "ADMIN",
   getSenderName: () => `Admin (${sess.cid})`,
@@ -649,8 +649,11 @@ const adminComms = createCommsController({
   onStatus: (t) => { const el = document.getElementById("rtcStatusLbl"); if (el) el.textContent = t; }
 });
 
-document.getElementById("rtcCallBtn")?.addEventListener("click", () => adminComms.startWebRtcCall(true));
-document.getElementById("rtcHangupBtn")?.addEventListener("click", () => adminComms.hangupWebRtc(true));
+document.getElementById("rtcVoiceCallBtn")?.addEventListener("click", () => adminComms.startCall("voice"));
+document.getElementById("rtcVideoCallBtn")?.addEventListener("click", () => adminComms.startCall("video"));
+document.getElementById("rtcMicBtn")?.addEventListener("click", () => adminComms.togMic());
+document.getElementById("rtcCamBtn")?.addEventListener("click", () => adminComms.togCam());
+document.getElementById("rtcHangupBtn")?.addEventListener("click", () => adminComms.endCall(true));
 document.getElementById("clearChatBtn")?.addEventListener("click", async () => {
   await adminComms.clearSessionChat(true);
   const cb = document.getElementById("adminChatBox");
