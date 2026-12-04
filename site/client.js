@@ -74,6 +74,9 @@ async function qDel(id) {
   });
 }
 
+function escHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
+}
 function getIST() {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
@@ -151,7 +154,7 @@ function renderNotifs(list) {
   }
   box.innerHTML = list.slice(0, 4).map((n) => `
     <div style="padding:5px 0; border-bottom:1px solid var(--border);">
-      <strong>${n.message}</strong> <span class="muted">(${n.time_ist.split(",")[1] || n.time_ist})</span>
+      <strong>${escHtml(n.message)}</strong> <span class="muted">(${escHtml(n.time_ist.split(",")[1] || n.time_ist)})</span>
     </div>
   `).join("");
 }
@@ -176,28 +179,33 @@ function enterApp() {
 async function refreshSessionLive() {
   if (!st.sess || !navigator.onLine) return;
   try {
-    const d = await apiCall({
-      action: "client_auth",
-      company_id: st.sess.company.company_id,
-      staff_id: st.sess.staff.staff_id
-    });
+    const d = await apiCall({ action: "client_auth", auth_token: localStorage.getItem("attpro_client_token") || "" });
     st.sess.checkpoints = d.checkpoints;
     st.sess.shift_state = d.shift_state;
     st.sess.notifications = d.notifications;
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     applyShiftStateUI(d.shift_state);
     renderNotifs(d.notifications);
-  } catch (_) {}
+  } catch (e) {
+    if (/session expired|invalid session/i.test(String(e.message || ""))) {
+      localStorage.removeItem("attpro_client_token");
+      localStorage.removeItem(SESS_KEY);
+      st.sess = null;
+      location.reload();
+    }
+  }
 }
 
 document.getElementById("cLoginBtn").addEventListener("click", async () => {
   const cid = document.getElementById("cCid").value.trim();
   const sid = document.getElementById("cSid").value.trim();
+  const employeePin = document.getElementById("cPin").value;
   const m = document.getElementById("cAuthMsg");
-  if (!cid || !sid) { m.className = "alert error"; m.textContent = "Enter Company ID and Staff ID."; m.classList.remove("hidden"); return; }
+  if (!cid || !sid || !employeePin) { m.className = "alert error"; m.textContent = "Enter Company ID, Staff ID and Employee PIN."; m.classList.remove("hidden"); return; }
   m.className = "alert info"; m.textContent = "Connecting to server..."; m.classList.remove("hidden");
   try {
-    const d = await apiCall({ action: "client_auth", company_id: cid, staff_id: sid });
+    const d = await apiCall({ action: "client_auth", company_id: cid, staff_id: sid, employee_pin: employeePin });
+    localStorage.setItem("attpro_client_token", d.auth_token);
     st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints, shift_state: d.shift_state, notifications: d.notifications };
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     m.classList.add("hidden");
@@ -207,7 +215,9 @@ document.getElementById("cLoginBtn").addEventListener("click", async () => {
 
 document.getElementById("cExitBtn").addEventListener("click", async () => {
   await stopQr(); stopGps(); stopBlink();
+  try { await apiCall({action:"auth_logout", auth_token:localStorage.getItem("attpro_client_token") || ""}); } catch(_) {}
   localStorage.removeItem(SESS_KEY);
+  localStorage.removeItem("attpro_client_token");
   location.reload();
 });
 
@@ -520,8 +530,8 @@ async function finishPunch(ok) {
   await updQ();
   document.getElementById("doneCard").classList.remove("hidden");
   document.getElementById("doneSummary").innerHTML = `
-    <div><strong>${rec.punch_type}</strong> @ ${rec.checkpoint_id} (${rec.distance_m}m)</div>
-    <div class="small">${rec.record_id} &bull; ${rec.device_ist_time}</div>
+    <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m)</div>
+    <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
   `;
   syncQueue();
 }
@@ -571,13 +581,13 @@ document.getElementById("nextBtn").addEventListener("click", () => {
 });
 
 updateNet();
-if (st.sess) enterApp();
+if (st.sess && localStorage.getItem("attpro_client_token")) enterApp(); else { st.sess = null; localStorage.removeItem(SESS_KEY); }
 
 const renderStaffChat = (msgs) => {
   const cb = document.getElementById("staffChatBox");
   if (!cb) return;
   const mySid = String(st.sess?.staff?.staff_id || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
-  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === mySid ? "mine" : ""}"><strong>${m.sender_name}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === mySid ? "mine" : ""}"><strong>${escHtml(m.sender_name)}:</strong> ${escHtml(m.text)} <span class="small muted">${escHtml(m.ist.split(",")[1] || m.ist)}</span></div>`).join("");
   cb.scrollTop = cb.scrollHeight;
 };
 

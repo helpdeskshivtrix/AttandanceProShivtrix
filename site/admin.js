@@ -8,7 +8,7 @@ const [initY, initM] = initDateParam ? initDateParam.split("-").map(Number) : [n
 
 const sess = {
   cid: qp.get("company") || sessionStorage.getItem("attpro_cid") || "",
-  pin: sessionStorage.getItem("attpro_pin") || "",
+  pin: "",
   cname: "",
   selectedDay: initDateParam,
   calYear: initY,
@@ -26,6 +26,9 @@ const sess = {
 
 if (sess.cid) document.getElementById("inCid").value = sess.cid;
 
+function escHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
+}
 function msg(id, type, text) {
   const el = document.getElementById(id);
   el.className = `alert ${type}`;
@@ -143,6 +146,13 @@ async function loadDash() {
     renderBackups();
   } catch (e) {
     showLivePulse("Retry pending");
+    if (/session expired|invalid session/i.test(String(e.message || ""))) {
+      sessionStorage.removeItem("attpro_auth_token");
+      sess.pin = "";
+      document.getElementById("shellView").classList.add("hidden");
+      document.getElementById("loginView").classList.remove("hidden");
+      msg("loginErr", "error", "Your session expired. Please sign in again.");
+    }
   } finally {
     sess.isLoading = false;
   }
@@ -253,7 +263,7 @@ function renderEmployeesDash() {
   const list = sess.employees.filter((e) => {
     if (flt !== "ALL" && e.shift_state !== flt) return false;
     if (!q) return true;
-    return `${e.staff_id} ${e.full_name} ${e.role} ${e.status_label}`.toLowerCase().includes(q);
+    return `${escHtml(e.staff_id)} ${escHtml(e.full_name)} ${escHtml(e.role)} ${e.status_label}`.toLowerCase().includes(q);
   });
 
   if (!list.length) {
@@ -264,10 +274,10 @@ function renderEmployeesDash() {
   box.innerHTML = list.map((e) => `
     <div class="emp-row">
       <div class="emp-profile">
-        <div class="avatar">${initials(e.full_name)}</div>
+        <div class="avatar">${escHtml(initials(e.full_name))}</div>
         <div>
-          <div class="emp-name">${e.full_name} <span class="small muted">(${e.staff_id})</span></div>
-          <div class="emp-role">${e.role}</div>
+          <div class="emp-name">${escHtml(e.full_name)} <span class="small muted">(${escHtml(e.staff_id)})</span></div>
+          <div class="emp-role">${escHtml(e.role)}</div>
         </div>
       </div>
       <div>
@@ -283,8 +293,8 @@ function renderEmployeesDash() {
         <div class="metric-lbl">Outside</div>
       </div>
       <div style="display:flex; gap:6px; justify-content:flex-end;">
-        ${e.phone ? `<a class="btn-sm green" href="tel:${e.phone}" title="Call ${e.full_name}">&#128222; Call</a>` : ""}
-        ${e.last_selfie && e.last_selfie.startsWith("http") ? `<a class="btn-sm primary" href="${e.last_selfie}" target="_blank" rel="noopener">Photo</a>` : ""}
+        ${e.phone ? `<a class="btn-sm green" href="tel:${escHtml(String(e.phone).replace(/[^0-9+]/g, ""))}" title="Call ${escHtml(e.full_name)}">&#128222; Call</a>` : ""}
+        ${e.last_selfie && /^https:\/\/drive\.google\.com\//i.test(e.last_selfie) ? `<a class="btn-sm primary" href="${escHtml(e.last_selfie)}" target="_blank" rel="noopener">Photo</a>` : ""}
       </div>
     </div>
   `).join("");
@@ -299,10 +309,10 @@ function renderTopWorkers() {
   box.innerHTML = sess.topWorkers.map((w) => `
     <div class="worker-card">
       <div class="emp-profile">
-        <div class="avatar" style="width:32px; height:32px; font-size:0.75rem;">${initials(w.full_name)}</div>
+        <div class="avatar" style="width:32px; height:32px; font-size:0.75rem;">${escHtml(initials(w.full_name))}</div>
         <div>
-          <div class="emp-name" style="font-size:0.82rem;">${w.full_name}</div>
-          <div class="emp-role" style="font-size:0.7rem;">${w.role}</div>
+          <div class="emp-name" style="font-size:0.82rem;">${escHtml(w.full_name)}</div>
+          <div class="emp-role" style="font-size:0.7rem;">${escHtml(w.role)}</div>
         </div>
       </div>
       <div class="small" style="font-weight:700; color:#475569;">&#128337; ${formatClock60Hours(w.working_hours)}</div>
@@ -320,18 +330,18 @@ function renderLeaveManager() {
     <div class="worker-card" style="flex-direction:column; align-items:stretch; gap:6px;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div class="emp-profile">
-          <div class="avatar" style="width:30px; height:30px; font-size:0.72rem;">${initials(lv.staff_name)}</div>
+          <div class="avatar" style="width:30px; height:30px; font-size:0.72rem;">${escHtml(initials(lv.staff_name))}</div>
           <div>
-            <div class="emp-name" style="font-size:0.8rem;">${lv.staff_name}</div>
-            <div class="emp-role" style="font-size:0.68rem;">${lv.from_date} &rarr; ${lv.to_date}</div>
+            <div class="emp-name" style="font-size:0.8rem;">${escHtml(lv.staff_name)}</div>
+            <div class="emp-role" style="font-size:0.68rem;">${escHtml(lv.from_date)} &rarr; ${escHtml(lv.to_date)}</div>
           </div>
         </div>
-        <span class="pill ${lv.status === "APPROVED" ? "green" : (lv.status === "REJECTED" ? "red" : "amber")}">${lv.status}</span>
+        <span class="pill ${lv.status === "APPROVED" ? "green" : (lv.status === "REJECTED" ? "red" : "amber")}">${escHtml(lv.status)}</span>
       </div>
       ${lv.status === "PENDING" ? `
         <div style="display:flex; gap:6px;">
-          <button class="btn-sm green" data-lv="${lv.leave_id}" data-sid="${lv.staff_id}" data-f="${lv.from_date}" data-t="${lv.to_date}" data-r="${lv.reason}" data-st="APPROVED">Approve</button>
-          <button class="btn-sm danger" data-lv="${lv.leave_id}" data-sid="${lv.staff_id}" data-f="${lv.from_date}" data-t="${lv.to_date}" data-r="${lv.reason}" data-st="REJECTED">Reject</button>
+          <button class="btn-sm green" data-lv="${escHtml(lv.leave_id)}" data-sid="${escHtml(lv.staff_id)}" data-f="${escHtml(lv.from_date)}" data-t="${escHtml(lv.to_date)}" data-r="${escHtml(lv.reason)}" data-st="APPROVED">Approve</button>
+          <button class="btn-sm danger" data-lv="${escHtml(lv.leave_id)}" data-sid="${escHtml(lv.staff_id)}" data-f="${escHtml(lv.from_date)}" data-t="${escHtml(lv.to_date)}" data-r="${escHtml(lv.reason)}" data-st="REJECTED">Reject</button>
         </div>
       ` : ""}
     </div>
@@ -358,25 +368,24 @@ function renderLeaveManager() {
 function renderManageEmployees() {
   const box = document.getElementById("empManageList");
   const base = baseUrl();
-  const apiP = encodeURIComponent(getMasterApiUrl());
   box.innerHTML = sess.employees.map((e) => {
-    const inv = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(e.staff_id)}&api=${apiP}`;
+    const inv = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(e.staff_id)}`;
     return `
       <div class="emp-row">
         <div class="emp-profile">
-          <div class="avatar">${initials(e.full_name)}</div>
+          <div class="avatar">${escHtml(initials(e.full_name))}</div>
           <div>
-            <div class="emp-name">${e.full_name} (${e.staff_id})</div>
-            <div class="emp-role">${e.role} &bull; ${e.phone || "No phone"}</div>
+            <div class="emp-name">${escHtml(e.full_name)} (${escHtml(e.staff_id)})</div>
+            <div class="emp-role">${escHtml(e.role)} &bull; ${escHtml(e.phone || "No phone")}</div>
           </div>
         </div>
-        <div><span class="pill green">${e.status}</span></div>
+        <div><span class="pill green">${escHtml(e.status)}</span></div>
         <div></div>
         <div></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${e.phone ? `<a class="btn-sm green" href="tel:${e.phone}">Call</a>` : ""}
+          ${e.phone ? `<a class="btn-sm green" href="tel:${escHtml(String(e.phone).replace(/[^0-9+]/g, ""))}">Call</a>` : ""}
           <button class="btn-sm orange" data-inv="${inv}">Copy App Link</button>
-          <button class="btn-sm danger" data-deact="${e.staff_id}">Deactivate</button>
+          <button class="btn-sm danger" data-deact="${escHtml(e.staff_id)}">Deactivate</button>
         </div>
       </div>
     `;
@@ -403,11 +412,11 @@ function renderCheckpoints() {
   grid.innerHTML = "";
   list.innerHTML = sess.cps.map((c) => `
     <div class="emp-row">
-      <div><strong>${c.checkpoint_id}</strong><div class="emp-role">${c.checkpoint_name}</div></div>
-      <div><code>${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</code></div>
-      <div>${c.radius_m}m radius</div>
+      <div><strong>${escHtml(c.checkpoint_id)}</strong><div class="emp-role">${escHtml(c.checkpoint_name)}</div></div>
+      <div><code>${escHtml(Number(c.lat).toFixed(5))}, ${escHtml(Number(c.lng).toFixed(5))}</code></div>
+      <div>${escHtml(c.radius_m)}m radius</div>
       <div></div>
-      <div><button class="btn-sm danger" data-delcp="${c.checkpoint_id}">Delete</button></div>
+      <div><button class="btn-sm danger" data-delcp="${escHtml(c.checkpoint_id)}">Delete</button></div>
     </div>
   `).join("");
 
@@ -423,12 +432,12 @@ function renderCheckpoints() {
     const card = document.createElement("div");
     card.className = "qr-card";
     card.innerHTML = `
-      <div class="qh">${sess.cname} &bull; ${sess.cid}</div>
+      <div class="qh">${escHtml(sess.cname)} &bull; ${escHtml(sess.cid)}</div>
       <div style="display:flex; justify-content:center; margin:6px 0;"><canvas></canvas></div>
-      <div class="qid">${c.checkpoint_id}</div>
-      <div class="qnm">${c.checkpoint_name}</div>
-      <div class="qft">Scan within ${c.radius_m}m &bull; Attandance Pro - Shivtrix Enterprises</div>
-      <div class="no-print" style="margin-top:8px;"><button type="button" class="btn-sm primary" data-dlqr="${c.checkpoint_id}">Download QR PNG</button></div>
+      <div class="qid">${escHtml(c.checkpoint_id)}</div>
+      <div class="qnm">${escHtml(c.checkpoint_name)}</div>
+      <div class="qft">Scan within ${escHtml(c.radius_m)}m &bull; Attandance Pro - Shivtrix Enterprises</div>
+      <div class="no-print" style="margin-top:8px;"><button type="button" class="btn-sm primary" data-dlqr="${escHtml(c.checkpoint_id)}">Download QR PNG</button></div>
     `;
     grid.appendChild(card);
     const cvs = card.querySelector("canvas");
@@ -436,7 +445,7 @@ function renderCheckpoints() {
     card.querySelector("[data-dlqr]").addEventListener("click", () => {
       const a = document.createElement("a");
       a.href = cvs.toDataURL("image/png");
-      a.download = `${sess.cid}_${c.checkpoint_id}_QR.png`;
+      a.download = `${escHtml(sess.cid)}_${escHtml(c.checkpoint_id)}_QR.png`;
       a.click();
     });
   });
@@ -444,7 +453,7 @@ function renderCheckpoints() {
 
 function renderFootage() {
   const box = document.getElementById("footageGrid");
-  const withPhotos = sess.logs.filter((l) => l.selfie_url && l.selfie_url.startsWith("http")).slice(0, 24);
+  const withPhotos = sess.logs.filter((l) => l.selfie_url && /^https:\/\/drive\.google\.com\//i.test(l.selfie_url)).slice(0, 24);
   if (!withPhotos.length) {
     box.innerHTML = `<div class="muted">No selfie footage captured yet.</div>`;
     return;
@@ -452,14 +461,14 @@ function renderFootage() {
   box.innerHTML = withPhotos.map((l) => `
     <div class="footage-card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong>${l.staff_name || l.staff_id}</strong>
-        <span class="pill blue">${l.punch_type}</span>
+        <strong>${escHtml(l.staff_name || l.staff_id)}</strong>
+        <span class="pill blue">${escHtml(l.punch_type)}</span>
       </div>
-      <div class="small muted">${l.checkpoint_id} (${l.distance_m}m)</div>
-      <div class="small muted" style="margin-bottom:8px;">${l.server_sync_ist}</div>
+      <div class="small muted">${escHtml(l.checkpoint_id)} (${escHtml(l.distance_m)}m)</div>
+      <div class="small muted" style="margin-bottom:8px;">${escHtml(l.server_sync_ist)}</div>
       <div style="display:flex; gap:6px;">
-        <a class="btn-sm primary" href="${l.selfie_url}" target="_blank" rel="noopener">View Selfie &#8599;</a>
-        <a class="btn-sm" href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener">GPS Map</a>
+        <a class="btn-sm primary" href="${escHtml(l.selfie_url)}" target="_blank" rel="noopener">View Selfie &#8599;</a>
+        <a class="btn-sm" href="https://www.google.com/maps?q=${encodeURIComponent(l.lat)},${encodeURIComponent(l.lng)}" target="_blank" rel="noopener">GPS Map</a>
       </div>
     </div>
   `).join("");
@@ -473,9 +482,9 @@ function renderNotifications() {
   }
   box.innerHTML = sess.alerts.map((a) => `
     <div class="emp-row" style="grid-template-columns: auto 1fr auto;">
-      <span class="pill blue">${a.type}</span>
-      <div><strong>${a.target}</strong> — ${a.message}</div>
-      <div class="small muted">${a.time_ist}</div>
+      <span class="pill blue">${escHtml(a.type)}</span>
+      <div><strong>${escHtml(a.target)}</strong> — ${escHtml(a.message)}</div>
+      <div class="small muted">${escHtml(a.time_ist)}</div>
     </div>
   `).join("");
 }
@@ -488,10 +497,10 @@ function renderBackups() {
   }
   box.innerHTML = sess.backups.map((b) => `
     <div class="emp-row" style="grid-template-columns: 1.5fr 1fr 1fr auto;">
-      <div><strong>${b.csv_name}</strong><div class="small muted">${b.backup_ist}</div></div>
-      <div><span class="pill amber">${b.deleted_count} archived</span></div>
-      <div>${b.kept_count} kept</div>
-      <a class="btn-sm green" href="${b.csv_url}" target="_blank" rel="noopener">Download CSV &#8599;</a>
+      <div><strong>${escHtml(b.csv_name)}</strong><div class="small muted">${escHtml(b.backup_ist)}</div></div>
+      <div><span class="pill amber">${escHtml(b.deleted_count)} archived</span></div>
+      <div>${escHtml(b.kept_count)} kept</div>
+      ${/^https:\/\/drive\.google\.com\//i.test(b.csv_url || "") ? `<a class="btn-sm green" href="${escHtml(b.csv_url)}" target="_blank" rel="noopener">Download CSV &#8599;</a>` : `<span class="small muted">Private backup file</span>`}
     </div>
   `).join("");
 }
@@ -499,11 +508,11 @@ function renderBackups() {
 // Event Listeners
 async function login(cid, pin) {
   try {
-    await apiCall({ action: "admin_login", company_id: cid, admin_pin: pin });
+    const auth = await apiCall({ action: "admin_login", company_id: cid, admin_pin: pin });
+    sessionStorage.setItem("attpro_auth_token", auth.auth_token);
     sess.cid = cid.trim().toUpperCase();
-    sess.pin = pin.trim();
+    sess.pin = "SESSION";
     sessionStorage.setItem("attpro_cid", sess.cid);
-    sessionStorage.setItem("attpro_pin", sess.pin);
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("shellView").classList.remove("hidden");
     loadDash();
@@ -513,7 +522,7 @@ async function login(cid, pin) {
 }
 
 document.getElementById("loginBtn").addEventListener("click", () => login(document.getElementById("inCid").value, document.getElementById("inPin").value));
-document.getElementById("logoutBtn").addEventListener("click", () => { sessionStorage.clear(); location.reload(); });
+document.getElementById("logoutBtn").addEventListener("click", async () => { try { await apiCall({action:"auth_logout"}); } catch(_) {} sessionStorage.removeItem("attpro_auth_token"); sessionStorage.removeItem("attpro_cid"); location.reload(); });
 document.getElementById("manualSyncBtn").addEventListener("click", loadDash);
 document.getElementById("globalSearch").addEventListener("input", renderEmployeesDash);
 document.getElementById("statusFilter").addEventListener("change", renderEmployeesDash);
@@ -548,10 +557,11 @@ document.getElementById("saveStaffBtn").addEventListener("click", async () => {
       role: document.getElementById("sRole").value.trim(),
       phone: document.getElementById("sPhone").value.trim(),
       email: document.getElementById("sEmail").value.trim(),
+      staff_pin: document.getElementById("sPin").value,
       personal_sheet_id: document.getElementById("sSheetId").value.trim()
     });
     msg("staffMsg", "success", "Employee saved!");
-    ["sId", "sName", "sRole", "sPhone", "sEmail"].forEach((id) => { document.getElementById(id).value = ""; });
+    ["sId", "sName", "sRole", "sPhone", "sEmail", "sPin"].forEach((id) => { document.getElementById(id).value = ""; });
     loadDash();
   } catch (e) { msg("staffMsg", "error", e.message); }
 });
@@ -626,7 +636,7 @@ function downloadCsv(filename, headers, rows) {
 
 document.getElementById("exportPayrollBtn").addEventListener("click", () => {
   downloadCsv(
-    `${sess.cid}_${sess.selectedDay}_Hours.csv`,
+    `${escHtml(sess.cid)}_${sess.selectedDay}_Hours.csv`,
     ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Working_Hours", "Outside_Hours", "Patrols"],
     sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.working_hours, e.outside_hours, e.patrol_count])
   );
@@ -634,7 +644,7 @@ document.getElementById("exportPayrollBtn").addEventListener("click", () => {
 
 document.getElementById("exportLogsBtn").addEventListener("click", () => {
   downloadCsv(
-    `${sess.cid}_Full_Logs.csv`,
+    `${escHtml(sess.cid)}_Full_Logs.csv`,
     ["Server_IST", "Device_IST", "Record_ID", "Staff_ID", "Name", "Action", "Checkpoint", "Distance_M", "Liveness", "Audit", "Selfie_URL"],
     sess.logs.map((r) => [r.server_sync_ist, r.device_ist_time, r.record_id, r.staff_id, r.staff_name, r.punch_type, r.checkpoint_id, r.distance_m, r.liveness_status, r.clock_audit_flag, r.selfie_url])
   );
@@ -662,28 +672,27 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("focus", () => {
-  if (sess.cid && sess.pin) loadDash();
+  if (sess.cid && sessionStorage.getItem("attpro_auth_token")) loadDash();
 });
 
-setInterval(() => { if (sess.cid && sess.pin && !document.hidden) loadDash(); }, 40000);
-if (sess.cid && sess.pin) login(sess.cid, sess.pin);
+setInterval(() => { if (sess.cid && sessionStorage.getItem("attpro_auth_token") && !document.hidden) loadDash(); }, 40000);
+if (sess.cid && sessionStorage.getItem("attpro_auth_token")) { sess.pin = "SESSION"; document.getElementById("loginView").classList.add("hidden"); document.getElementById("shellView").classList.remove("hidden"); loadDash(); }
 
 function renderAdminAndStaffQr() {
   const box = document.getElementById("accessQrGrid");
   if (!box || !sess.cid) return;
   box.innerHTML = "";
   const base = baseUrl();
-  const apiUrl = getMasterApiUrl() || "https://script.google.com/macros/s/AKfycbwz4b5xNufMJ6BxJVdn7Jx28XsqmOU-DDPcsMAWUwIXCOqvB8jsvCuJ0wSuoNgD-AoDrA/exec";
-  const apiP = encodeURIComponent(apiUrl);
+
   const rawSid = (document.getElementById("qrStaffTarget")?.value || sess.employees[0]?.staff_id || "44").trim();
   const sid = rawSid.toUpperCase();
 
-  const adminQrUrl = `${base}/admin.html?company=${encodeURIComponent(sess.cid)}&api=${apiP}`;
-  const staffQrUrl = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(sid)}&api=${apiP}`;
+  const adminQrUrl = `${base}/admin.html?company=${encodeURIComponent(sess.cid)}`;
+  const staffQrUrl = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(sid)}`;
 
   [
-    { label: "ADMIN URL QR", sub: `${sess.cname} (${sess.cid})`, payload: adminQrUrl, file: `${sess.cid}_ADMIN_URL_QR.png` },
-    { label: "STAFF URL QR", sub: `${sess.cid} • Staff: ${sid}`, payload: staffQrUrl, file: `${sess.cid}_${sid}_STAFF_URL_QR.png` }
+    { label: "ADMIN URL QR", sub: `${escHtml(sess.cname)} (${escHtml(sess.cid)})`, payload: adminQrUrl, file: `${escHtml(sess.cid)}_ADMIN_URL_QR.png` },
+    { label: "STAFF URL QR", sub: `${escHtml(sess.cid)} • Staff: ${escHtml(sid)}`, payload: staffQrUrl, file: `${escHtml(sess.cid)}_${sid}_STAFF_URL_QR.png` }
   ].forEach((item) => {
     const card = document.createElement("div");
     card.className = "qr-card";
@@ -700,7 +709,7 @@ function renderAdminAndStaffQr() {
     try {
       renderQrToCanvas(cvs, item.payload, 190);
     } catch (err) {
-      card.insertAdjacentHTML("beforeend", `<div class="alert error">${err.message}</div>`);
+      card.insertAdjacentHTML("beforeend", `<div class="alert error">${escHtml(err.message)}</div>`);
     }
     card.querySelector("button")?.addEventListener("click", () => {
       const a = document.createElement("a");
@@ -716,14 +725,14 @@ document.getElementById("genAccessQrBtn")?.addEventListener("click", renderAdmin
 const renderAdminChat = (msgs) => {
   const cb = document.getElementById("adminChatBox");
   if (!cb) return;
-  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${m.sender_name} &rarr; ${m.peer_id}:</strong> ${m.text} <span class="small muted">${m.ist.split(",")[1] || m.ist}</span></div>`).join("");
+  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === "ADMIN" ? "mine" : ""}"><strong>${escHtml(m.sender_name)} &rarr; ${escHtml(m.peer_id)}:</strong> ${escHtml(m.text)} <span class="small muted">${escHtml(m.ist.split(",")[1] || m.ist)}</span></div>`).join("");
   cb.scrollTop = cb.scrollHeight;
 };
 
 const adminComms = createQuickChatController({
   getCompanyId: () => sess.cid,
   getSenderId: () => "ADMIN",
-  getSenderName: () => `Admin (${sess.cid})`,
+  getSenderName: () => `Admin (${escHtml(sess.cid)})`,
   getPeerId: () => (document.getElementById("chatPeerInput")?.value || "ALL").trim().toUpperCase(),
   onStatus: (t) => { const el = document.getElementById("chatStatusLbl"); if (el) el.textContent = t; },
   onTextMessages: renderAdminChat
@@ -740,7 +749,7 @@ document.getElementById("adminChatSendBtn")?.addEventListener("click", async () 
 });
 
 setInterval(() => {
-  if (sess.cid && sess.pin && !document.hidden) {
+  if (sess.cid && sessionStorage.getItem("attpro_auth_token") && !document.hidden) {
     adminComms.pollOnce();
   }
 }, 8000);

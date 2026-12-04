@@ -95,8 +95,8 @@
     }
     document.getElementById("saveApiBtn").addEventListener("click", () => {
       const v = inp.value.trim();
-      if (!v.startsWith("https://")) return alert("Enter valid https://.../exec URL.");
-      setMasterApiUrl(v); verify(v);
+      try { setMasterApiUrl(v); verify(v); }
+      catch (e) { msg.className = "alert error"; msg.textContent = e.message; msg.classList.remove("hidden"); }
     });
     verify(getMasterApiUrl());
   </script>

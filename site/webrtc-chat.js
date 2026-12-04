@@ -35,6 +35,7 @@ export function createQuickChatController({
     setStatus("Sending...");
     await apiCall({
       action: "chat_send",
+      auth_token: sid === "ADMIN" ? (sessionStorage.getItem("attpro_auth_token") || "") : (localStorage.getItem("attpro_client_token") || ""),
       company_id: cid,
       sender_id: sid,
       sender_name: String(getSenderName() || sid).trim(),
@@ -54,6 +55,7 @@ export function createQuickChatController({
     setStatus("Clearing session chat...");
     await apiCall({
       action: "chat_clear_session",
+      auth_token: ownerId === "ADMIN" ? (sessionStorage.getItem("attpro_auth_token") || "") : (localStorage.getItem("attpro_client_token") || ""),
       company_id: cid,
       owner_id: ownerId,
       peer_id: peerId && peerId !== "ALL" ? peerId : ""
@@ -70,6 +72,7 @@ export function createQuickChatController({
       const pid = norm(getPeerId() || "");
       const res = await apiCall({
         action: "chat_poll",
+        auth_token: vid === "ADMIN" ? (sessionStorage.getItem("attpro_auth_token") || "") : (localStorage.getItem("attpro_client_token") || ""),
         company_id: cid,
         viewer_id: vid,
         peer_id: pid && pid !== "ALL" ? pid : ""

@@ -1,8 +1,8 @@
-const CACHE_NAME = "attandance-pro-v8-1";
+const CACHE_NAME = "attandance-pro-v10-security";
 const ASSETS = [
   "./", "./index.html", "./client.html", "./admin.html", "./superadmin.html",
   "./styles.css", "./config.js", "./client.js", "./qr-engine.js", "./admin.js", "./superadmin.js",
-  "./manifest.json", "./icons/logo-64.png", "./icons/icon-192.png", "./icons/icon-512.png"
+  "./manifest.json", "./webrtc-chat.js", "./icons/logo-64.png", "./icons/icon-192.png", "./icons/icon-512.png"
 ];
 
 self.addEventListener("install", (e) => {
