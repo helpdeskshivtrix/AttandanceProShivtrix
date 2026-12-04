@@ -3,11 +3,16 @@ name: 2. Build Android APK (Attandance Pro)
 on:
   push:
     branches: ["main"]
+    paths-ignore: ["**.md", "backend/**"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,19 +37,37 @@ jobs:
             cp -r *.html *.js *.css *.json icons ./www/ 2>/dev/null || true
           fi
 
-      - name: Initialize & Build Android APK with Capacitor
+      - name: Create Android project (Capacitor)
         run: |
           npm init -y
           npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
           npx cap init "Attandance Pro" "in.co.shivtrix.attandancepro" --web-dir=www
           npx cap add android
+
+      # ROOT-CAUSE FIX: without these permissions Android never shows the camera / location dialog.
+      - name: Add Camera + Location permissions to AndroidManifest
+        run: node scripts/patch-android-manifest.js android/app/src/main/AndroidManifest.xml
+
+      - name: Sync & build debug APK
+        run: |
           npx cap sync android
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify permissions are inside the built APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump permissions "$APK" | tee perms.txt
+          grep -q "android.permission.CAMERA" perms.txt
+          grep -q "android.permission.ACCESS_FINE_LOCATION" perms.txt
+          cp "$APK" Attandance-Pro.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Attandance-Pro-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Attandance-Pro.apk
+          if-no-files-found: error
