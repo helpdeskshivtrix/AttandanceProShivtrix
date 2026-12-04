@@ -138,11 +138,12 @@ function applyShiftStateUI(shiftState) {
     startBtn.disabled = false;
     photoBtn.disabled = false;
     lockAlert.classList.add("hidden");
-    const firstAllowed = allowed[0];
-    st.punch = firstAllowed;
-    if (firstAllowed === "CHECK_IN") btnIn.classList.add("active");
-    else if (firstAllowed === "PATROL") btnPat.classList.add("active");
-    else if (firstAllowed === "CHECK_OUT") btnOut.classList.add("active");
+    // Keep the employee's own choice (e.g. SHIFT OUT) across the 40s background refresh.
+    // Only fall back to the first allowed action when the current choice is no longer valid.
+    if (!allowed.includes(st.punch)) st.punch = allowed[0];
+    if (st.punch === "CHECK_IN") btnIn.classList.add("active");
+    else if (st.punch === "PATROL") btnPat.classList.add("active");
+    else if (st.punch === "CHECK_OUT") btnOut.classList.add("active");
   }
 }
 
