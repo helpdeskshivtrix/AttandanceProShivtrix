@@ -1,0 +1,82 @@
+name: Build Dual Android APKs (Admin & Staff)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: staff
+            app_name: "Attandance Pro Staff"
+            app_id: "in.co.shivtrix.attandancepro.staff"
+          - flavor: admin
+            app_name: "Attandance Pro Admin"
+            app_id: "in.co.shivtrix.attandancepro.admin"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Prepare Web Assets
+        run: |
+          mkdir -p ${{ matrix.flavor }}-app/www
+          if [ -d "./site" ]; then
+            cp -r ./site/* ${{ matrix.flavor }}-app/www/
+          else
+            cp -r *.html *.js *.css *.json icons ${{ matrix.flavor }}-app/www/ 2>/dev/null || true
+          fi
+
+      - name: Create Android project (Capacitor)
+        working-directory: ${{ matrix.flavor }}-app
+        run: |
+          npm init -y
+          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
+          npx cap init "${{ matrix.app_name }}" "${{ matrix.app_id }}" --web-dir=www
+          npx cap add android
+
+      # ROOT-CAUSE FIX: without these permissions Android never shows the camera / location dialog.
+      - name: Add Camera + Location permissions to AndroidManifest
+        run: node scripts/patch-android-manifest.js ${{ matrix.flavor }}-app/android/app/src/main/AndroidManifest.xml
+
+      - name: Sync & build debug APK
+        working-directory: ${{ matrix.flavor }}-app
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify permissions are inside the built APK
+        run: |
+          APK=${{ matrix.flavor }}-app/android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump permissions "$APK" | tee perms.txt
+          grep -q "android.permission.CAMERA" perms.txt
+          grep -q "android.permission.ACCESS_FINE_LOCATION" perms.txt
+          cp "$APK" Attandance-Pro-${{ matrix.flavor }}.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Attandance-Pro-${{ matrix.flavor }}-APK
+          path: Attandance-Pro-${{ matrix.flavor }}.apk
+          if-no-files-found: error

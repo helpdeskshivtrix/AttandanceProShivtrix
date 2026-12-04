@@ -1,0 +1,57 @@
+name: 3. Build iOS App Bundle (Attandance Pro)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Prepare Web Assets
+        run: |
+          mkdir -p www
+          if [ -d "./site" ]; then
+            cp -r ./site/* ./www/
+          else
+            cp -r *.html *.js *.css *.json icons ./www/ 2>/dev/null || true
+          fi
+
+      - name: Initialize & Build iOS App with Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/ios@^6.0.0
+          npx cap init "Attandance Pro" "in.co.shivtrix.attandancepro" --web-dir=www
+          npx cap add ios
+          # ROOT-CAUSE FIX: iOS also needs usage descriptions or camera / GPS are denied silently.
+          PL=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Attandance Pro needs the camera to scan the gate QR code and verify your face when you punch." "$PL" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string Attandance Pro needs your location to confirm you are at the checkpoint." "$PL" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Required by the camera component." "$PL" 2>/dev/null || true
+          grep -q NSCameraUsageDescription "$PL"
+          npx cap sync ios
+          xcodebuild -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/AttandancePro.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+          mkdir -p build/Payload
+          cp -r build/AttandancePro.xcarchive/Products/Applications/App.app build/Payload/
+          cd build && zip -r Attandance-Pro-iOS-Unsigned.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Attandance-Pro-iOS-IPA
+          path: build/Attandance-Pro-iOS-Unsigned.ipa
