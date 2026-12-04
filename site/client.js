@@ -163,17 +163,116 @@ const up = new URLSearchParams(window.location.search);
 if (up.get("company")) document.getElementById("cCid").value = up.get("company");
 if (up.get("staff")) document.getElementById("cSid").value = up.get("staff");
 
+// ---------------------------------------------------------------------------
+// MY ATTENDANCE (employee sees ONLY their own records; server enforces identity)
+// ---------------------------------------------------------------------------
+const ATT_CACHE_KEY = "attpro_att_v1";
+const ATT_COLLAPSED_ROWS = 7;
+const ATT_STATUS = {
+  PRESENT:      { label: "Present",     cls: "green" },
+  ABSENT:       { label: "Absent",      cls: "red" },
+  ON_LEAVE:     { label: "On leave",    cls: "amber" },
+  NOT_PUNCHED:  { label: "Not yet in",  cls: "blue" },
+  WEEKLY_OFF:   { label: "Weekly off",  cls: "blue" }
+};
+const att = { data: null, expanded: false, loading: false, lastFetch: 0, sig: "" };
+
+function attKey() {
+  return st.sess ? `${st.sess.company.company_id}|${st.sess.staff.staff_id}` : "";
+}
+
+function readAttCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(ATT_CACHE_KEY) || "null");
+    return c && c.key === attKey() ? c.data : null;
+  } catch (_) { return null; }
+}
+
+function renderAttendance() {
+  const d = att.data;
+  const body = document.getElementById("attBody");
+  if (!d) return;
+  const sig = JSON.stringify(d.summary) + "|" + d.history.length + "|" + (d.history[0]?.status || "") + (d.history[0]?.check_in || "") + "|" + att.expanded;
+  if (sig === att.sig) return; // nothing changed: skip DOM work so the card never flickers
+  att.sig = sig;
+
+  document.getElementById("attMonth").textContent = d.month_label ? `${d.month_label} • so far` : "This month";
+  document.getElementById("attPresent").textContent = d.summary.present;
+  document.getElementById("attAbsent").textContent = d.summary.absent;
+  document.getElementById("attLeave").textContent = d.summary.on_leave;
+
+  const rows = att.expanded ? d.history : d.history.slice(0, ATT_COLLAPSED_ROWS);
+  body.innerHTML = rows.length ? rows.map((r) => {
+    const s = ATT_STATUS[r.status] || { label: r.status, cls: "blue" };
+    return `<tr>
+      <td><strong>${escHtml(r.date_label)}</strong><span class="att-wd">${escHtml(r.weekday)}</span></td>
+      <td>${r.check_in ? escHtml(r.check_in) : "&mdash;"}</td>
+      <td><span class="pill ${s.cls}">${escHtml(s.label)}</span></td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="3" class="att-empty">No attendance recorded yet. Your first Shift In will appear here.</td></tr>`;
+
+  const more = document.getElementById("attMoreBtn");
+  if (d.history.length > ATT_COLLAPSED_ROWS) {
+    more.classList.remove("hidden");
+    more.textContent = att.expanded ? "Show less" : `Show more (${d.history.length - ATT_COLLAPSED_ROWS})`;
+  } else more.classList.add("hidden");
+}
+
+function setAttMsg(text, isErr) {
+  const el = document.getElementById("attMsg");
+  el.textContent = text;
+  el.classList.toggle("err", !!isErr);
+}
+
+async function loadAttendance(force) {
+  if (!st.sess || att.loading) return;
+  if (!force && Date.now() - att.lastFetch < 20000) return;
+  if (!navigator.onLine) { if (att.data) setAttMsg("Offline: showing last saved attendance.", false); return; }
+  att.loading = true;
+  const btn = document.getElementById("attRefreshBtn");
+  btn.classList.add("spin");
+  try {
+    const d = await apiCall({ action: "client_get_attendance" });
+    att.data = { month_label: d.month_label, summary: d.summary, history: d.history || [], generated_ist: d.generated_ist };
+    att.lastFetch = Date.now();
+    localStorage.setItem(ATT_CACHE_KEY, JSON.stringify({ key: attKey(), data: att.data }));
+    renderAttendance();
+    setAttMsg("Only you can see these records.", false);
+  } catch (e) {
+    if (/not recognized|unknown action|invalid action/i.test(String(e.message || ""))) {
+      setAttMsg("Server needs the v10.1 update (deploy the new Code.gs).", true);
+    } else if (!att.data) {
+      document.getElementById("attBody").innerHTML = `<tr><td colspan="3" class="att-empty">Could not load attendance. Tap &#8635; to retry.</td></tr>`;
+      setAttMsg(e.message || "Could not load attendance.", true);
+    } else {
+      setAttMsg("Could not refresh. Showing last saved data.", true);
+    }
+  } finally {
+    att.loading = false;
+    setTimeout(() => btn.classList.remove("spin"), 350);
+  }
+}
+
+document.getElementById("attRefreshBtn").addEventListener("click", () => loadAttendance(true));
+document.getElementById("attMoreBtn").addEventListener("click", () => {
+  att.expanded = !att.expanded;
+  renderAttendance();
+});
+
 function enterApp() {
   document.getElementById("cTitle").textContent = st.sess.company.company_name;
   document.getElementById("cSub").textContent = `Attandance Pro • ${st.sess.company.company_id}`;
   document.getElementById("pName").textContent = `${st.sess.staff.full_name} (${st.sess.staff.role})`;
   document.getElementById("authCard").classList.add("hidden");
-  ["staffBar", "notifCard", "scanCard", "staffCommsCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
+  ["staffBar", "attCard", "notifCard", "scanCard", "staffCommsCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
 
   applyShiftStateUI(st.sess.shift_state);
   renderNotifs(st.sess.notifications);
   updQ();
+  att.data = readAttCache(); att.sig = "";
+  if (att.data) renderAttendance();
   refreshSessionLive();
+  loadAttendance(true);
 }
 
 async function refreshSessionLive() {
@@ -190,6 +289,7 @@ async function refreshSessionLive() {
     if (/session expired|invalid session/i.test(String(e.message || ""))) {
       localStorage.removeItem("attpro_client_token");
       localStorage.removeItem(SESS_KEY);
+      localStorage.removeItem(ATT_CACHE_KEY);
       st.sess = null;
       location.reload();
     }
@@ -218,6 +318,7 @@ document.getElementById("cExitBtn").addEventListener("click", async () => {
   try { await apiCall({action:"auth_logout", auth_token:localStorage.getItem("attpro_client_token") || ""}); } catch(_) {}
   localStorage.removeItem(SESS_KEY);
   localStorage.removeItem("attpro_client_token");
+  localStorage.removeItem(ATT_CACHE_KEY);
   location.reload();
 });
 
@@ -285,6 +386,29 @@ async function onQr(raw) {
   startGps();
 }
 
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function cameraErrorText(err, which) {
+  const n = err && err.name ? err.name : "";
+  if (n === "NotAllowedError" || n === "SecurityError" || /permission|denied/i.test(String(err && err.message))) {
+    return `${which} camera permission is blocked. Open phone Settings > Apps > Attandance Pro > Permissions > Camera > Allow, then try again.`;
+  }
+  if (n === "NotFoundError" || n === "OverconstrainedError") return `No ${which.toLowerCase()} camera found on this device.`;
+  if (n === "NotReadableError" || n === "AbortError") return "Camera is busy in another app. Close it and try again.";
+  return "Camera could not start. Use 'Scan QR from Camera Photo' below.";
+}
+
+// Asks Android/iOS/browser for camera permission explicitly BEFORE the scanner starts,
+// so the system permission dialog always appears on the first tap.
+async function ensureCameraPermission(facing) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const e = new Error("Camera API unavailable"); e.name = "NotFoundError"; throw e;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
+  stream.getTracks().forEach((t) => t.stop());
+  await sleep(250); // let Android WebView fully release the camera before the scanner re-opens it
+}
+
 async function startCameraWithSource(cameraConfig) {
   const qm = document.getElementById("qrMsg");
   st.qr = new window.Html5Qrcode("qrBox", {
@@ -308,6 +432,13 @@ document.getElementById("startQrBtn").addEventListener("click", async () => {
   if (st.qrOn) return;
   const qm = document.getElementById("qrMsg");
   qm.className = "alert info"; qm.textContent = "Opening camera..."; qm.classList.remove("hidden");
+  if (!window.Html5Qrcode) { qm.className = "alert error"; qm.textContent = "Scanner is still loading. Wait a moment and tap again."; return; }
+  try {
+    await ensureCameraPermission("environment");
+  } catch (err) {
+    qm.className = "alert error"; qm.textContent = cameraErrorText(err, "Rear");
+    return;
+  }
   try {
     const cams = await window.Html5Qrcode.getCameras();
     if (cams && cams.length > 0) {
@@ -320,7 +451,7 @@ document.getElementById("startQrBtn").addEventListener("click", async () => {
     await startCameraWithSource(st.cameras.length > 0 ? st.cameras[st.camIdx].id : { facingMode: "environment" });
   } catch (_) {
     try { await startCameraWithSource({ facingMode: "environment" }); }
-    catch (_) { qm.className = "alert error"; qm.textContent = "Use 'Scan QR from Camera Photo' below."; }
+    catch (err2) { qm.className = "alert error"; qm.textContent = cameraErrorText(err2, "Rear"); }
   }
 });
 
@@ -394,7 +525,13 @@ function startGps() {
         setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 350);
       }
     },
-    (e) => { stopGps(); gm.className = "alert error"; gm.textContent = e.message; document.getElementById("retryGpsBtn").classList.remove("hidden"); },
+    (e) => {
+      stopGps(); gm.className = "alert error";
+      gm.textContent = e && e.code === 1
+        ? "Location permission is blocked. Open phone Settings > Apps > Attandance Pro > Permissions > Location > Allow, then Retry."
+        : (e && e.message) || "Location unavailable. Enable GPS and Retry.";
+      document.getElementById("retryGpsBtn").classList.remove("hidden");
+    },
     { enableHighAccuracy: true, timeout: APP_CONFIG.GPS_WARMUP_TIMEOUT_MS, maximumAge: 0 }
   );
 
@@ -448,7 +585,7 @@ async function startBlink() {
     st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 480 }, height: { ideal: 480 } }, audio: false });
     vid.srcObject = st.stream;
     await vid.play();
-  } catch (_) { bm.className = "alert error"; bm.textContent = "Front camera denied."; return; }
+  } catch (err) { bm.className = "alert error"; bm.textContent = cameraErrorText(err, "Front"); return; }
 
   try {
     await initFL();
@@ -569,6 +706,7 @@ async function syncQueue() {
   if (rem === 0 && done > 0) {
     if (sm) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
     refreshSessionLive();
+    loadAttendance(true);
   }
 }
 
@@ -616,5 +754,10 @@ setInterval(() => {
     refreshSessionLive();
     syncQueue();
     staffComms.pollOnce();
+    if (++attTick % 8 === 0) loadAttendance(true); // about every 5 minutes
   }
 }, APP_CONFIG.AUTO_SYNC_INTERVAL_MS);
+let attTick = 0;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && st.sess) loadAttendance(false);
+});

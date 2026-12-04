@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <meta name="theme-color" content="#1e2139" />
   <link rel="stylesheet" href="./styles.css" />
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="./vendor/html5-qrcode.min.js" defer></script>
   <script type="module" src="./client.js"></script>
 </head>
 <body>
@@ -65,6 +65,33 @@
           <strong id="workHrsLbl" style="font-size:0.88rem; color:#2563eb;">0.00 hrs</strong>
         </div>
       </div>
+    </section>
+
+    <section id="attCard" class="mob-card att-card hidden" aria-live="polite">
+      <div class="att-head">
+        <div>
+          <strong class="att-title">My Attendance</strong>
+          <div class="small muted" id="attMonth">This month</div>
+        </div>
+        <div class="att-head-r">
+          <span class="pill blue">Personal view</span>
+          <button id="attRefreshBtn" class="att-refresh" type="button" aria-label="Refresh attendance" title="Refresh">&#8635;</button>
+        </div>
+      </div>
+      <div class="att-stats">
+        <div class="att-stat present"><strong id="attPresent">--</strong><span>Present</span></div>
+        <div class="att-stat absent"><strong id="attAbsent">--</strong><span>Absent</span></div>
+        <div class="att-stat leave"><strong id="attLeave">--</strong><span>On leave</span></div>
+      </div>
+      <div class="att-sub">Attendance History</div>
+      <div class="att-table-wrap">
+        <table class="att-table">
+          <thead><tr><th>Date</th><th>Check-in</th><th>Status</th></tr></thead>
+          <tbody id="attBody"><tr><td colspan="3" class="att-empty">Loading your attendance...</td></tr></tbody>
+        </table>
+      </div>
+      <button id="attMoreBtn" class="att-more hidden" type="button">Show more</button>
+      <div id="attMsg" class="small muted att-foot">Only you can see these records.</div>
     </section>
 
     <section id="notifCard" class="mob-card hidden">

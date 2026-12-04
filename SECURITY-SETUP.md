@@ -35,3 +35,7 @@ The GitHub Pages workflows publish only the `site/` folder. Do not copy `backend
 - Private Drive file links are not public. Admin users must have appropriate Drive access to view private backup/selfie links.
 - Test using a non-production tenant before rollout. Confirm attendance, offline queue, chat, backup, and dashboard flows.
 - `initializeSecuritySetup()` attempts to revoke public sharing recursively under the app's known selfie and backup folders. Verify in Drive manually, especially for files that were moved or copied outside those folders; revoke any remaining `Anyone with the link` permissions.
+
+## v10.1 addition
+`client_get_attendance` is an employee-only action. Identity (company + staff ID) comes from the server session,
+so employees can read only their own attendance. See `UPDATE-v10.1.md`.

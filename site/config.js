@@ -85,7 +85,7 @@ export async function apiCall(payload) {
   const body = { ...payload };
   const loginActions = ["super_login", "admin_login"];
   if (!body.auth_token && loginActions.indexOf(body.action) === -1 && body.action !== "client_auth") {
-    const staffScoped = ["client_punch", "client_request_leave"].indexOf(body.action) >= 0 ||
+    const staffScoped = ["client_punch", "client_request_leave", "client_get_attendance"].indexOf(body.action) >= 0 ||
       (String(body.action || "").startsWith("chat_") && !sessionStorage.getItem("attpro_auth_token"));
     body.auth_token = staffScoped
       ? (localStorage.getItem("attpro_client_token") || "")

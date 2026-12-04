@@ -450,3 +450,30 @@ input:focus, select:focus { border-color: var(--primary); }
 .rtc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
 .rtc-vid { width: 100%; border-radius: 10px; background: #0f172a; aspect-ratio: 4 / 3; object-fit: cover; }
 
+
+
+/* ================= MY ATTENDANCE (staff self-view) ================= */
+.att-card { animation: attFade .25s ease both; }
+@keyframes attFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.att-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.att-title { font-size: 0.95rem; color: #1e2139; display: block; }
+.att-head-r { display: flex; align-items: center; gap: 6px; }
+.att-refresh { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--border); background: #fff; color: var(--primary); font-size: 1rem; line-height: 1; cursor: pointer; transition: transform .35s ease; }
+.att-refresh.spin { transform: rotate(360deg); }
+.att-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.att-stat { border-radius: 12px; padding: 10px 6px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.att-stat strong { font-size: 1.45rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.att-stat span { font-size: 0.7rem; font-weight: 600; opacity: .85; }
+.att-stat.present { background: #dcfce7; color: #166534; }
+.att-stat.absent { background: #fee2e2; color: #991b1b; }
+.att-stat.leave { background: #fef3c7; color: #92400e; }
+.att-sub { font-size: 0.8rem; font-weight: 700; color: #1e2139; margin-bottom: 6px; }
+.att-table-wrap { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.att-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.att-table th { text-align: left; background: var(--page-bg); color: var(--muted); font-weight: 700; font-size: 0.7rem; padding: 7px 10px; }
+.att-table td { padding: 8px 10px; border-top: 1px solid var(--border); white-space: nowrap; }
+.att-table td.att-empty { text-align: center; color: var(--muted); white-space: normal; padding: 14px 10px; }
+.att-table .att-wd { color: var(--muted); font-size: 0.7rem; margin-left: 4px; }
+.att-more { width: 100%; margin-top: 8px; padding: 8px; border: 0; background: transparent; color: var(--primary); font-weight: 700; font-size: 0.8rem; cursor: pointer; }
+.att-foot { margin-top: 6px; text-align: center; }
+.att-foot.err { color: var(--red); }
