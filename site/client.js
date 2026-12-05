@@ -1,5 +1,6 @@
 import { createQuickChatController } from "./webrtc-chat.js";
 import { APP_CONFIG, apiCall } from "./config.js";
+import { createSyncManager } from "./sync-manager.js";
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
@@ -32,16 +33,26 @@ const st = {
   syncing: false
 };
 
+let dbPromise = null;
 function openDB() {
-  return new Promise((res, rej) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((res, rej) => {
     const r = indexedDB.open(DB_NAME, 1);
     r.onupgradeneeded = (e) => {
       const db = e.target.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "record_id" });
     };
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const db = r.result;
+      // If the browser closes/upgrades the DB under us, reconnect on next use.
+      db.onclose = () => { dbPromise = null; };
+      db.onversionchange = () => { try { db.close(); } catch (_) {} dbPromise = null; };
+      res(db);
+    };
+    r.onerror = () => { dbPromise = null; rej(r.error); };
+    r.onblocked = () => { dbPromise = null; };
   });
+  return dbPromise;
 }
 
 async function qPut(item) {
@@ -51,6 +62,7 @@ async function qPut(item) {
     tx.objectStore(STORE).put(item);
     tx.oncomplete = res;
     tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || new Error("Could not save punch on this device (storage full?)."));
   });
 }
 
@@ -60,6 +72,16 @@ async function qAll() {
     const tx = db.transaction(STORE, "readonly");
     const r = tx.objectStore(STORE).getAll();
     r.onsuccess = () => res(r.result || []);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+async function qCount() {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, "readonly");
+    const r = tx.objectStore(STORE).count();
+    r.onsuccess = () => res(r.result || 0);
     r.onerror = () => rej(r.error);
   });
 }
@@ -102,7 +124,7 @@ window.addEventListener("online", updateNet);
 window.addEventListener("offline", updateNet);
 
 async function updQ() {
-  const n = (await qAll()).length;
+  const n = await qCount();
   document.getElementById("qPill").textContent = `Q: ${n}`;
   return n;
 }
@@ -276,8 +298,10 @@ function enterApp() {
   loadAttendance(true);
 }
 
+let refreshing = false;
 async function refreshSessionLive() {
-  if (!st.sess || !navigator.onLine) return;
+  if (!st.sess || !navigator.onLine || refreshing) return;
+  refreshing = true;
   try {
     const d = await apiCall({ action: "client_auth", auth_token: localStorage.getItem("attpro_client_token") || "" });
     st.sess.checkpoints = d.checkpoints;
@@ -294,6 +318,8 @@ async function refreshSessionLive() {
       st.sess = null;
       location.reload();
     }
+  } finally {
+    refreshing = false;
   }
 }
 
@@ -410,6 +436,20 @@ async function ensureCameraPermission(facing) {
   await sleep(250); // let Android WebView fully release the camera before the scanner re-opens it
 }
 
+let qrLibPromise = null;
+function loadQrLib() {
+  if (window.Html5Qrcode) return Promise.resolve();
+  if (qrLibPromise) return qrLibPromise;
+  qrLibPromise = new Promise((res, rej) => {
+    const sc = document.createElement("script");
+    sc.src = "./vendor/html5-qrcode.min.js";
+    sc.onload = () => (window.Html5Qrcode ? res() : rej(new Error("QR library missing")));
+    sc.onerror = () => { qrLibPromise = null; rej(new Error("QR library failed to load")); };
+    document.head.appendChild(sc);
+  });
+  return qrLibPromise;
+}
+
 async function startCameraWithSource(cameraConfig) {
   const qm = document.getElementById("qrMsg");
   st.qr = new window.Html5Qrcode("qrBox", {
@@ -433,7 +473,7 @@ document.getElementById("startQrBtn").addEventListener("click", async () => {
   if (st.qrOn) return;
   const qm = document.getElementById("qrMsg");
   qm.className = "alert info"; qm.textContent = "Opening camera..."; qm.classList.remove("hidden");
-  if (!window.Html5Qrcode) { qm.className = "alert error"; qm.textContent = "Scanner is still loading. Wait a moment and tap again."; return; }
+  try { await loadQrLib(); } catch (_) { qm.className = "alert error"; qm.textContent = "Scanner could not load. Check your connection and tap again."; return; }
   try {
     await ensureCameraPermission("environment");
   } catch (err) {
@@ -470,6 +510,7 @@ document.getElementById("qrFileInput").addEventListener("change", async (e) => {
   if (!file) return;
   await stopQr();
   try {
+    await loadQrLib();
     const fs = new window.Html5Qrcode("qrBox", { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
     const decoded = await fs.scanFile(file, false);
     try { fs.clear(); } catch (_) {}
@@ -674,38 +715,71 @@ async function finishPunch(ok) {
   syncQueue();
 }
 
+const SYNC_BATCH = 4;
+let batchSupported = true;
+
+function applyShiftFromServer(ss) {
+  if (!ss || !st.sess) return;
+  st.sess.shift_state = ss;
+  localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+  applyShiftStateUI(ss);
+}
+
 async function syncQueue() {
   if (st.syncing) return;
   const sm = document.getElementById("syncMsg");
-  const items = await qAll();
+  const items = (await qAll()).sort((x, y) => String(x.record_id).localeCompare(String(y.record_id)));
   if (!items.length) { if (sm) { sm.className = "alert success"; sm.textContent = "All records synced."; } return; }
   if (!navigator.onLine) { if (sm) { sm.className = "alert warn"; sm.textContent = `Offline: ${items.length} queued.`; } return; }
 
   st.syncing = true;
   if (sm) { sm.className = "alert info"; sm.textContent = `Syncing ${items.length}...`; }
-  let done = 0;
-  for (const it of items) {
-    try {
-      const res = await apiCall(it);
-      await qDel(it.record_id);
-      if (res.shift_state) {
-        st.sess.shift_state = res.shift_state;
-        localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
-        applyShiftStateUI(res.shift_state);
+  let done = 0, rejected = 0, lastReject = "";
+  try {
+    for (let i = 0; i < items.length; i += SYNC_BATCH) {
+      const chunk = items.slice(i, i + SYNC_BATCH);
+      let results = null;
+      if (batchSupported && chunk.length > 1) {
+        try {
+          const res = await apiCall({ action: "client_punch_batch", items: chunk });
+          results = res.results || [];
+          if (res.shift_state) applyShiftFromServer(res.shift_state);
+        } catch (err) {
+          if (/unknown action/i.test(String(err.message))) batchSupported = false; // older backend: fall back to one-by-one
+          else throw err;
+        }
       }
-      done++;
-    } catch (err) {
-      if (String(err.message).includes("not allowed") || String(err.message).includes("already")) {
-        await qDel(it.record_id);
-        if (sm) { sm.className = "alert error"; sm.textContent = err.message; }
+      if (!results) {
+        results = [];
+        for (const it of chunk) {
+          try {
+            const res = await apiCall(it);
+            if (res.shift_state) applyShiftFromServer(res.shift_state);
+            results.push({ record_id: it.record_id, status: "ok" });
+          } catch (err) {
+            if (err && err.isApiError) {
+              const m = String(err.message || "");
+              results.push({ record_id: it.record_id, status: "error", message: m, retryable: /busy|wait|try again|retry|temporar|upload failed/i.test(m) });
+            } else throw err; // network/timeout: stop, keep everything queued
+          }
+        }
       }
-      break;
+      let stop = false;
+      for (const r of results) {
+        if (r.status === "ok") { await qDel(r.record_id); done++; }
+        else if (r.retryable) { stop = true; }
+        else { await qDel(r.record_id); rejected++; lastReject = r.message || "Rejected by server."; }
+      }
+      if (stop) break;
     }
+  } catch (err) {
+    if (sm) { sm.className = "alert warn"; sm.textContent = `Sync paused: ${err.message || "network problem"}. Will retry automatically.`; }
   }
   st.syncing = false;
   const rem = await updQ();
+  if (rejected && sm) { sm.className = "alert error"; sm.textContent = `${rejected} punch(es) rejected by server: ${lastReject}`; }
   if (rem === 0 && done > 0) {
-    if (sm) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
+    if (sm && !rejected) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
     refreshSessionLive();
     loadAttendance(true);
   }
@@ -749,16 +823,22 @@ document.getElementById("staffChatSendBtn")?.addEventListener("click", async () 
   inp.value = "";
 });
 
-// Sync once every 40 seconds (40,000 ms)
-setInterval(() => {
-  if (st.sess && !document.hidden) {
-    refreshSessionLive();
-    syncQueue();
-    staffComms.pollOnce();
-    if (++attTick % 8 === 0) loadAttendance(true); // about every 5 minutes
-  }
-}, APP_CONFIG.AUTO_SYNC_INTERVAL_MS);
+// ONE sync manager: no overlapping requests, paused while hidden, back-off on failures.
+const sync = createSyncManager();
+const chatVisible = () => { const el = document.getElementById("staffChatBox"); return !!(el && el.offsetParent !== null); };
+let lastChatPoll = 0;
+sync.add("queue", { priority: 1, everyMs: 15000, when: () => st.sess && navigator.onLine, run: async () => { if ((await qCount()) > 0) await syncQueue(); } });
+sync.add("session", { priority: 2, everyMs: APP_CONFIG.AUTO_SYNC_INTERVAL_MS, when: () => st.sess && navigator.onLine, run: refreshSessionLive });
+sync.add("attendance", { priority: 3, everyMs: 300000, when: () => st.sess && navigator.onLine, run: () => loadAttendance(true) });
+sync.add("chat", { priority: 9, everyMs: 20000, when: () => st.sess && navigator.onLine, run: async () => {
+  if (!chatVisible() && Date.now() - lastChatPoll < 80000) return; // closed chat: poll rarely
+  lastChatPoll = Date.now();
+  await staffComms.pollOnce();
+} });
+sync.start();
 let attTick = 0;
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && st.sess) loadAttendance(false);
 });
+// Stop the camera the moment the app goes to the background (battery + privacy).
+document.addEventListener("visibilitychange", () => { if (document.hidden && st.qrOn) { try { stopQr(); } catch (_) {} } });

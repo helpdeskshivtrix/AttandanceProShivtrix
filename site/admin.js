@@ -1,5 +1,6 @@
 import { createQuickChatController } from "./webrtc-chat.js";
 import { apiCall, getMasterApiUrl } from "./config.js";
+import { createSyncManager } from "./sync-manager.js";
 import { renderQrToCanvas } from "./qr-engine.js";
 
 const qp = new URLSearchParams(window.location.search);
@@ -90,6 +91,17 @@ function showLivePulse(text) {
   if (el) el.textContent = text;
 }
 
+// Selective rendering: a section is rebuilt only when its data really changed.
+// This keeps typing/scroll position intact and avoids 9 full re-renders every 40 s.
+const renderSigs = {};
+function renderIf(key, data, fn) {
+  let sig;
+  try { sig = JSON.stringify(data); } catch (_) { sig = String(Math.random()); }
+  if (renderSigs[key] === sig) return;
+  renderSigs[key] = sig;
+  fn();
+}
+
 async function loadDash() {
   if (!sess.cid || !sess.pin || sess.isLoading) return;
   sess.isLoading = true;
@@ -134,16 +146,16 @@ async function loadDash() {
     document.getElementById("kLeave").textContent = String(d.kpis.employees_on_leave).padStart(2, "0");
     setRing("ringLeave", "pctLeave", d.kpis.leave_pct);
 
-    renderCalendar();
-    syncCalendarNoteUI();
-    renderEmployeesDash();
-    renderTopWorkers();
-    renderLeaveManager();
-    renderManageEmployees();
-    renderCheckpoints();
-    renderFootage();
-    renderNotifications();
-    renderBackups();
+    const dayKey = sess.selectedDay;
+    renderIf("calendar", [dayKey, sess.activeDates, sess.calYear, sess.calMonth, getCalNotesMap()], () => { renderCalendar(); syncCalendarNoteUI(); });
+    renderIf("employees", [dayKey, sess.employees], renderEmployeesDash);
+    renderIf("top", [dayKey, sess.topWorkers], renderTopWorkers);
+    renderIf("leaves", sess.leaves, renderLeaveManager);
+    renderIf("manage", sess.employees, renderManageEmployees);
+    renderIf("checkpoints", sess.cps, renderCheckpoints);
+    renderIf("footage", [dayKey, sess.logs], renderFootage);
+    renderIf("alerts", sess.alerts, renderNotifications);
+    renderIf("backups", sess.backups, renderBackups);
   } catch (e) {
     showLivePulse("Retry pending");
     if (/session expired|invalid session/i.test(String(e.message || ""))) {
@@ -667,15 +679,11 @@ window.addEventListener("popstate", () => {
   loadDash();
 });
 
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && sess.cid && sess.pin) loadDash();
-});
-
-window.addEventListener("focus", () => {
-  if (sess.cid && sessionStorage.getItem("attpro_auth_token")) loadDash();
-});
-
-setInterval(() => { if (sess.cid && sessionStorage.getItem("attpro_auth_token") && !document.hidden) loadDash(); }, 40000);
+// One sync manager (see sync-manager.js): it already wakes up on visibility/online events.
+const adminSync = createSyncManager();
+const adminAuthed = () => !!(sess.cid && sessionStorage.getItem("attpro_auth_token"));
+adminSync.add("dash", { priority: 2, everyMs: 40000, when: adminAuthed, run: loadDash });
+window.addEventListener("focus", () => { if (adminAuthed()) adminSync.kick("dash"); });
 if (sess.cid && sessionStorage.getItem("attpro_auth_token")) { sess.pin = "SESSION"; document.getElementById("loginView").classList.add("hidden"); document.getElementById("shellView").classList.remove("hidden"); loadDash(); }
 
 function renderAdminAndStaffQr() {
@@ -748,8 +756,12 @@ document.getElementById("adminChatSendBtn")?.addEventListener("click", async () 
   inp.value = "";
 });
 
-setInterval(() => {
-  if (sess.cid && sessionStorage.getItem("attpro_auth_token") && !document.hidden) {
-    adminComms.pollOnce();
-  }
-}, 8000);
+let lastAdminChatPoll = 0;
+adminSync.add("chat", { priority: 9, everyMs: 20000, when: adminAuthed, run: async () => {
+  const box = document.getElementById("adminChatBox");
+  const open = !!(box && box.offsetParent !== null);
+  if (!open && Date.now() - lastAdminChatPoll < 80000) return; // chat panel closed: poll rarely
+  lastAdminChatPoll = Date.now();
+  await adminComms.pollOnce();
+} });
+adminSync.start();
