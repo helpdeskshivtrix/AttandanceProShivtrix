@@ -13,7 +13,7 @@ export const APP_CONFIG = {
   PUNCH_TIMEOUT_MS: 45000,   // selfie upload to Drive can be slow on 3G
   BATCH_TIMEOUT_MS: 70000,   // offline-queue batch (up to 4 punches)
   LONG_TIMEOUT_MS: 120000,   // backups and other heavy admin jobs
-  MAX_GPS_ACCURACY_METERS: 35,
+  MAX_GPS_ACCURACY_METERS: 1000,
   GPS_WARMUP_TIMEOUT_MS: 10000,
   REQUIRED_BLINKS: 2,
   LOW_LIGHT_FALLBACK_MS: 9000,
