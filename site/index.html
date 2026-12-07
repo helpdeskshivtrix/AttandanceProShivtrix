@@ -27,7 +27,7 @@
       <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:66px; height:66px; border-radius:15px;" />
       <div style="flex:1; min-width:220px;">
         <h2 style="font-size:1.2rem; margin-bottom:4px;">Attandance Pro — Shivtrix Enterprises</h2>
-        <p class="muted" style="font-size:0.86rem;">Cross-platform Workforce Attendance &amp; Patrol Suite (Web PWA, Android APK, Windows EXE &amp; iOS Home Screen App) with strict daily Shift Lock and 7-day automated CSV backup.</p>
+        <p class="muted" style="font-size:0.86rem;">Cross-platform Workforce Attendance &amp; Patrol Suite (Web PWA, Android APK, Windows EXE &amp; iOS Home Screen App) with strict daily Shift Lock and Cloudflare D1 backup.</p>
       </div>
     </section>
 
@@ -63,7 +63,7 @@
     <section class="card">
       <h3>Server API Connection</h3>
       <div class="g2" style="align-items:center;">
-        <input type="url" id="apiInput" placeholder="https://attandance-pro-api.yourname.workers.dev" style="margin-bottom:0;" />
+        <input type="url" id="apiInput" placeholder="https://attandance-pro-api.helpdesk-shivtrix.workers.dev" style="margin-bottom:0;" />
         <button id="saveApiBtn" class="btn green" style="margin-top:0;" type="button">Connect &amp; Verify Server</button>
       </div>
       <div id="apiMsg" class="alert info hidden"></div>
@@ -72,6 +72,7 @@
 
   <script type="module">
     import { getMasterApiUrl, setMasterApiUrl } from "./config.js";
+    const DEFAULT_CF_WORKER_URL = "https://attandance-pro-api.helpdesk-shivtrix.workers.dev";
     const pill = document.getElementById("srvPill");
     const inp = document.getElementById("apiInput");
     const msg = document.getElementById("apiMsg");
@@ -93,12 +94,16 @@
         msg.classList.remove("hidden");
       }
     }
+
     document.getElementById("saveApiBtn").addEventListener("click", () => {
       const v = inp.value.trim();
       try { setMasterApiUrl(v); verify(v); }
       catch (e) { msg.className = "alert error"; msg.textContent = e.message; msg.classList.remove("hidden"); }
     });
-    verify(getMasterApiUrl());
+
+    const initialUrl = getMasterApiUrl() || DEFAULT_CF_WORKER_URL;
+    if (!getMasterApiUrl()) inp.value = DEFAULT_CF_WORKER_URL;
+    verify(initialUrl);
   </script>
 </body>
 </html>
