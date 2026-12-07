@@ -9,10 +9,13 @@ if ("serviceWorker" in navigator) {
 const SESS_KEY = "attpro_client_v8";
 const DB_NAME = "AttProOfflineDB_v8";
 const STORE = "punches";
+const BIO_CRED_KEY = "attpro_bio_cred_v1";
 
 const st = {
   sess: JSON.parse(localStorage.getItem(SESS_KEY) || "null"),
   punch: "CHECK_IN",
+  dfPunch: "CHECK_IN",
+  verifyMethod: "SIMPLE_BLINK", // "SIMPLE_BLINK" or "TWO_WAY_BIOMETRIC"
   cpId: null,
   cp: null,
   gps: null,
@@ -44,7 +47,6 @@ function openDB() {
     };
     r.onsuccess = () => {
       const db = r.result;
-      // If the browser closes/upgrades the DB under us, reconnect on next use.
       db.onclose = () => { dbPromise = null; };
       db.onversionchange = () => { try { db.close(); } catch (_) {} dbPromise = null; };
       res(db);
@@ -111,6 +113,112 @@ function isNight() {
   return hr >= APP_CONFIG.AUTO_NIGHT_FLASH_START_HR || hr < APP_CONFIG.AUTO_NIGHT_FLASH_END_HR;
 }
 
+// ---- WebAuthn Biometric Helpers ----
+function strToBytes(str) {
+  return new TextEncoder().encode(str);
+}
+function b64UrlToBytes(b64u) {
+  const b64 = String(b64u || "").replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(String(b64u || "").length / 4) * 4, "=");
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64Url(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function getBioMap() {
+  try { return JSON.parse(localStorage.getItem(BIO_CRED_KEY) || "{}"); } catch (_) { return {}; }
+}
+function saveBioCred(cid, sid, credId) {
+  const map = getBioMap();
+  map[`${cid}|${sid}`] = credId;
+  localStorage.setItem(BIO_CRED_KEY, JSON.stringify(map));
+  updateBioBadgeUI();
+}
+function findBioCredForCompany(cid, sid) {
+  const map = getBioMap();
+  if (sid && map[`${cid}|${sid}`]) return map[`${cid}|${sid}`];
+  const prefix = `${cid}|`;
+  const foundKey = Object.keys(map).find((k) => k.startsWith(prefix));
+  return foundKey ? map[foundKey] : "";
+}
+function updateBioBadgeUI() {
+  const el = document.getElementById("bioEnrollStatus");
+  if (!el || !st.sess) return;
+  const cred = findBioCredForCompany(st.sess.company.company_id, st.sess.staff.staff_id);
+  if (cred) {
+    el.className = "pill green";
+    el.textContent = "Biometric Ready";
+  } else {
+    el.className = "pill amber";
+    el.textContent = "Biometric Not Enrolled";
+  }
+}
+
+async function enrollDeviceBiometric() {
+  const msgEl = document.getElementById("bioEnrollMsg");
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    if (msgEl) msgEl.textContent = "Biometrics/Passkeys not supported on this browser.";
+    return;
+  }
+  if (msgEl) msgEl.textContent = "Requesting device fingerprint / face prompt...";
+  try {
+    const opts = await apiCall({ action: "passkey_register_options" });
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge: b64UrlToBytes(opts.challenge),
+        rp: opts.rp,
+        user: {
+          id: b64UrlToBytes(opts.user.id),
+          name: opts.user.name,
+          displayName: opts.user.displayName
+        },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: opts.authenticatorSelection,
+        timeout: 45000
+      }
+    });
+    const credId = bytesToB64Url(cred.rawId);
+    const pubKeyB64 = cred.response?.getPublicKey ? bytesToB64Url(cred.response.getPublicKey()) : credId;
+    await apiCall({
+      action: "passkey_register_verify",
+      credential_id: credId,
+      public_key_b64: pubKeyB64,
+      sign_count: 0
+    });
+    saveBioCred(st.sess.company.company_id, st.sess.staff.staff_id, credId);
+    if (msgEl) msgEl.textContent = "Biometric passkey enrolled! Direct Finger & Two-Way Biometric enabled.";
+  } catch (err) {
+    if (msgEl) msgEl.textContent = err?.message || "Biometric enrollment cancelled or failed.";
+  }
+}
+
+async function promptBiometricAssertion(cid, sid) {
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    throw new Error("Biometric passkeys are not supported on this device/browser.");
+  }
+  const savedCredId = findBioCredForCompany(cid, sid);
+  const publicKey = {
+    challenge: strToBytes(`attpro-bio-${Date.now()}-${Math.random()}`),
+    userVerification: "required",
+    timeout: 45000
+  };
+  if (savedCredId) {
+    publicKey.allowCredentials = [{ id: b64UrlToBytes(savedCredId), type: "public-key" }];
+  }
+  const assertion = await navigator.credentials.get({ publicKey });
+  const credId = bytesToB64Url(assertion.rawId);
+  if (sid) saveBioCred(cid, sid, credId);
+  return {
+    credential_id: credId,
+    sign_count: 1
+  };
+}
+
 setInterval(() => {
   if (st.sess) document.getElementById("pMeta").textContent = `${st.sess.staff.staff_id} • ${getIST()}`;
 }, 1000);
@@ -160,8 +268,6 @@ function applyShiftStateUI(shiftState) {
     startBtn.disabled = false;
     photoBtn.disabled = false;
     lockAlert.classList.add("hidden");
-    // Keep the employee's own choice (e.g. SHIFT OUT) across the 40s background refresh.
-    // Only fall back to the first allowed action when the current choice is no longer valid.
     if (!allowed.includes(st.punch)) st.punch = allowed[0];
     if (st.punch === "CHECK_IN") btnIn.classList.add("active");
     else if (st.punch === "PATROL") btnPat.classList.add("active");
@@ -186,9 +292,6 @@ const up = new URLSearchParams(window.location.search);
 if (up.get("company")) document.getElementById("cCid").value = up.get("company");
 if (up.get("staff")) document.getElementById("cSid").value = up.get("staff");
 
-// ---------------------------------------------------------------------------
-// MY ATTENDANCE (employee sees ONLY their own records; server enforces identity)
-// ---------------------------------------------------------------------------
 const ATT_CACHE_KEY = "attpro_att_v1";
 const ATT_COLLAPSED_ROWS = 7;
 const ATT_STATUS = {
@@ -216,7 +319,7 @@ function renderAttendance() {
   const body = document.getElementById("attBody");
   if (!d) return;
   const sig = JSON.stringify(d.summary) + "|" + d.history.length + "|" + (d.history[0]?.status || "") + (d.history[0]?.check_in || "") + "|" + att.expanded;
-  if (sig === att.sig) return; // nothing changed: skip DOM work so the card never flickers
+  if (sig === att.sig) return;
   att.sig = sig;
 
   document.getElementById("attMonth").textContent = d.month_label ? `${d.month_label} • so far` : "This month";
@@ -262,9 +365,7 @@ async function loadAttendance(force) {
     renderAttendance();
     setAttMsg("Only you can see these records.", false);
   } catch (e) {
-    if (/not recognized|unknown action|invalid action/i.test(String(e.message || ""))) {
-      setAttMsg("Server needs the v10.1 update (deploy the new Code.gs).", true);
-    } else if (!att.data) {
+    if (!att.data) {
       document.getElementById("attBody").innerHTML = `<tr><td colspan="3" class="att-empty">Could not load attendance. Tap &#8635; to retry.</td></tr>`;
       setAttMsg(e.message || "Could not load attendance.", true);
     } else {
@@ -289,6 +390,7 @@ function enterApp() {
   document.getElementById("authCard").classList.add("hidden");
   ["staffBar", "attCard", "notifCard", "scanCard", "staffCommsCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
 
+  updateBioBadgeUI();
   applyShiftStateUI(st.sess.shift_state);
   renderNotifs(st.sess.notifications);
   updQ();
@@ -340,6 +442,63 @@ document.getElementById("cLoginBtn").addEventListener("click", async () => {
   } catch (e) { m.className = "alert error"; m.textContent = e.message; }
 });
 
+document.querySelectorAll("[data-df]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-df]").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    st.dfPunch = btn.getAttribute("data-df");
+  });
+});
+
+document.getElementById("directFingerBtn").addEventListener("click", async () => {
+  const cid = document.getElementById("cCid").value.trim().toUpperCase();
+  const sid = document.getElementById("cSid").value.trim().toUpperCase();
+  const m = document.getElementById("cAuthMsg");
+  if (!cid) {
+    m.className = "alert error";
+    m.textContent = "Enter Company ID for Direct Finger Attendance.";
+    m.classList.remove("hidden");
+    return;
+  }
+  m.className = "alert info";
+  m.textContent = "Verifying fingerprint / biometric...";
+  m.classList.remove("hidden");
+  try {
+    const bio = await promptBiometricAssertion(cid, sid);
+    const d = await apiCall({
+      action: "passkey_login",
+      company_id: cid,
+      credential_id: bio.credential_id,
+      sign_count: bio.sign_count,
+      auth_mode: "DIRECT_FINGER",
+      biometric_verified: 1
+    });
+    localStorage.setItem("attpro_client_token", d.auth_token);
+    st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints, shift_state: d.shift_state, notifications: d.notifications };
+    localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+    m.className = "alert success";
+    m.textContent = `Biometric verified for ${d.staff.full_name} (${d.staff.staff_id}). Ready to punch (${st.dfPunch})!`;
+    enterApp();
+  } catch (e) {
+    m.className = "alert error";
+    m.textContent = e.message || "Biometric sign-in failed.";
+  }
+});
+
+document.getElementById("enrollBioBtn")?.addEventListener("click", enrollDeviceBiometric);
+
+document.getElementById("modeBlinkBtn")?.addEventListener("click", () => {
+  st.verifyMethod = "SIMPLE_BLINK";
+  document.getElementById("modeBlinkBtn").classList.add("primary");
+  document.getElementById("modeBioBtn").classList.remove("primary");
+});
+
+document.getElementById("modeBioBtn")?.addEventListener("click", () => {
+  st.verifyMethod = "TWO_WAY_BIOMETRIC";
+  document.getElementById("modeBioBtn").classList.add("primary");
+  document.getElementById("modeBlinkBtn").classList.remove("primary");
+});
+
 document.getElementById("cExitBtn").addEventListener("click", async () => {
   await stopQr(); stopGps(); stopBlink();
   try { await apiCall({action:"auth_logout", auth_token:localStorage.getItem("attpro_client_token") || ""}); } catch(_) {}
@@ -349,10 +508,10 @@ document.getElementById("cExitBtn").addEventListener("click", async () => {
   location.reload();
 });
 
-document.querySelectorAll(".act-btn").forEach((b) => {
+document.querySelectorAll(".act-btn[data-p]").forEach((b) => {
   b.addEventListener("click", () => {
     if (b.disabled) return;
-    document.querySelectorAll(".act-btn").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll(".act-btn[data-p]").forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
     st.punch = b.getAttribute("data-p");
   });
@@ -425,15 +584,13 @@ function cameraErrorText(err, which) {
   return "Camera could not start. Use 'Scan QR from Camera Photo' below.";
 }
 
-// Asks Android/iOS/browser for camera permission explicitly BEFORE the scanner starts,
-// so the system permission dialog always appears on the first tap.
 async function ensureCameraPermission(facing) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     const e = new Error("Camera API unavailable"); e.name = "NotFoundError"; throw e;
   }
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
   stream.getTracks().forEach((t) => t.stop());
-  await sleep(250); // let Android WebView fully release the camera before the scanner re-opens it
+  await sleep(250);
 }
 
 let qrLibPromise = null;
@@ -563,8 +720,13 @@ function startGps() {
         }
         st.gps = { lat: latitude, lng: longitude, accuracy: Math.round(accuracy) };
         st.dist = Number(d.toFixed(1));
-        gm.className = "alert success"; gm.textContent = `Verified (${st.dist}m). Opening blink camera...`;
-        setTimeout(() => { document.getElementById("gpsCard").classList.add("hidden"); startBlink(); }, 350);
+        document.getElementById("gpsCard").classList.add("hidden");
+        if (st.verifyMethod === "TWO_WAY_BIOMETRIC") {
+          finishBiometricPunch();
+        } else {
+          gm.className = "alert success"; gm.textContent = `Verified (${st.dist}m). Opening blink camera...`;
+          startBlink();
+        }
       }
     },
     (e) => {
@@ -665,180 +827,7 @@ document.getElementById("cancelBlinkBtn").addEventListener("click", () => {
   document.getElementById("scanCard").classList.remove("hidden");
 });
 
-async function finishPunch(ok) {
-  const vid = document.getElementById("sVid");
-  const can = document.getElementById("sCan");
-  const sz = 400;
-  can.width = sz; can.height = sz;
-  const ctx = can.getContext("2d");
-  const vw = vid.videoWidth || sz, vh = vid.videoHeight || sz, side = Math.min(vw, vh);
-  ctx.drawImage(vid, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, sz, sz);
-
+async function finishBiometricPunch() {
   const ist = getIST(), ep = Date.now();
-  ctx.fillStyle = "rgba(30,33,57,0.82)";
-  ctx.fillRect(0, sz - 36, sz, 36);
-  ctx.fillStyle = "#fff";
-  ctx.font = "bold 11px monospace";
-  ctx.fillText(`${st.sess.company.company_id} | ${st.sess.staff.staff_id} | ${st.cpId}`, 8, sz - 20);
-  ctx.fillText(`${st.punch} | ${ist} IST`, 8, sz - 6);
-
-  const b64 = can.toDataURL("image/jpeg", 0.65);
-  stopBlink();
-  document.getElementById("blinkCard").classList.add("hidden");
-
-  const rec = {
-    action: "client_punch",
-    record_id: "AP-" + ep + "-" + Math.random().toString(36).substring(2, 6).toUpperCase(),
-    company_id: st.sess.company.company_id,
-    staff_id: st.sess.staff.staff_id,
-    staff_name: st.sess.staff.full_name,
-    punch_type: st.punch,
-    checkpoint_id: st.cpId,
-    checkpoint_name: st.cp.name,
-    device_ist_time: ist,
-    device_epoch_ms: ep,
-    lat: st.gps.lat,
-    lng: st.gps.lng,
-    distance_m: st.dist,
-    gps_accuracy_m: st.gps.accuracy,
-    liveness_status: ok ? "BLINK_VERIFIED" : "LOW_LIGHT_FALLBACK",
-    selfie_base64: b64
-  };
-
-  await qPut(rec);
-  await updQ();
-  document.getElementById("doneCard").classList.remove("hidden");
-  document.getElementById("doneSummary").innerHTML = `
-    <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m)</div>
-    <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
-  `;
-  syncQueue();
-}
-
-const SYNC_BATCH = 4;
-let batchSupported = true;
-
-function applyShiftFromServer(ss) {
-  if (!ss || !st.sess) return;
-  st.sess.shift_state = ss;
-  localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
-  applyShiftStateUI(ss);
-}
-
-async function syncQueue() {
-  if (st.syncing) return;
-  const sm = document.getElementById("syncMsg");
-  const items = (await qAll()).sort((x, y) => String(x.record_id).localeCompare(String(y.record_id)));
-  if (!items.length) { if (sm) { sm.className = "alert success"; sm.textContent = "All records synced."; } return; }
-  if (!navigator.onLine) { if (sm) { sm.className = "alert warn"; sm.textContent = `Offline: ${items.length} queued.`; } return; }
-
-  st.syncing = true;
-  if (sm) { sm.className = "alert info"; sm.textContent = `Syncing ${items.length}...`; }
-  let done = 0, rejected = 0, lastReject = "";
   try {
-    for (let i = 0; i < items.length; i += SYNC_BATCH) {
-      const chunk = items.slice(i, i + SYNC_BATCH);
-      let results = null;
-      if (batchSupported && chunk.length > 1) {
-        try {
-          const res = await apiCall({ action: "client_punch_batch", items: chunk });
-          results = res.results || [];
-          if (res.shift_state) applyShiftFromServer(res.shift_state);
-        } catch (err) {
-          if (/unknown action/i.test(String(err.message))) batchSupported = false; // older backend: fall back to one-by-one
-          else throw err;
-        }
-      }
-      if (!results) {
-        results = [];
-        for (const it of chunk) {
-          try {
-            const res = await apiCall(it);
-            if (res.shift_state) applyShiftFromServer(res.shift_state);
-            results.push({ record_id: it.record_id, status: "ok" });
-          } catch (err) {
-            if (err && err.isApiError) {
-              const m = String(err.message || "");
-              results.push({ record_id: it.record_id, status: "error", message: m, retryable: /busy|wait|try again|retry|temporar|upload failed/i.test(m) });
-            } else throw err; // network/timeout: stop, keep everything queued
-          }
-        }
-      }
-      let stop = false;
-      for (const r of results) {
-        if (r.status === "ok") { await qDel(r.record_id); done++; }
-        else if (r.retryable) { stop = true; }
-        else { await qDel(r.record_id); rejected++; lastReject = r.message || "Rejected by server."; }
-      }
-      if (stop) break;
-    }
-  } catch (err) {
-    if (sm) { sm.className = "alert warn"; sm.textContent = `Sync paused: ${err.message || "network problem"}. Will retry automatically.`; }
-  }
-  st.syncing = false;
-  const rem = await updQ();
-  if (rejected && sm) { sm.className = "alert error"; sm.textContent = `${rejected} punch(es) rejected by server: ${lastReject}`; }
-  if (rem === 0 && done > 0) {
-    if (sm && !rejected) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
-    refreshSessionLive();
-    loadAttendance(true);
-  }
-}
-
-document.getElementById("syncBtn").addEventListener("click", syncQueue);
-document.getElementById("nextBtn").addEventListener("click", () => {
-  document.getElementById("doneCard").classList.add("hidden");
-  document.getElementById("scanCard").classList.remove("hidden");
-  document.getElementById("qrMsg").classList.add("hidden");
-  refreshSessionLive();
-});
-
-updateNet();
-if (st.sess && localStorage.getItem("attpro_client_token")) enterApp(); else { st.sess = null; localStorage.removeItem(SESS_KEY); }
-
-const renderStaffChat = (msgs) => {
-  const cb = document.getElementById("staffChatBox");
-  if (!cb) return;
-  const mySid = String(st.sess?.staff?.staff_id || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
-  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === mySid ? "mine" : ""}"><strong>${escHtml(m.sender_name)}:</strong> ${escHtml(m.text)} <span class="small muted">${escHtml(m.ist.split(",")[1] || m.ist)}</span></div>`).join("");
-  cb.scrollTop = cb.scrollHeight;
-};
-
-const staffComms = createQuickChatController({
-  getCompanyId: () => st.sess?.company?.company_id || "",
-  getSenderId: () => st.sess?.staff?.staff_id || "",
-  getSenderName: () => st.sess?.staff?.full_name || "Staff",
-  getPeerId: () => "ADMIN",
-  onStatus: (t) => { const el = document.getElementById("staffChatStatus"); if (el) el.textContent = t; },
-  onTextMessages: renderStaffChat
-});
-
-document.getElementById("staffClearChatBtn")?.addEventListener("click", async () => {
-  await staffComms.clearSessionChat();
-});
-document.getElementById("staffChatSendBtn")?.addEventListener("click", async () => {
-  const inp = document.getElementById("staffChatInput");
-  if (!inp || !inp.value.trim()) return;
-  await staffComms.sendTextMessage(inp.value);
-  inp.value = "";
-});
-
-// ONE sync manager: no overlapping requests, paused while hidden, back-off on failures.
-const sync = createSyncManager();
-const chatVisible = () => { const el = document.getElementById("staffChatBox"); return !!(el && el.offsetParent !== null); };
-let lastChatPoll = 0;
-sync.add("queue", { priority: 1, everyMs: 15000, when: () => st.sess && navigator.onLine, run: async () => { if ((await qCount()) > 0) await syncQueue(); } });
-sync.add("session", { priority: 2, everyMs: APP_CONFIG.AUTO_SYNC_INTERVAL_MS, when: () => st.sess && navigator.onLine, run: refreshSessionLive });
-sync.add("attendance", { priority: 3, everyMs: 300000, when: () => st.sess && navigator.onLine, run: () => loadAttendance(true) });
-sync.add("chat", { priority: 9, everyMs: 20000, when: () => st.sess && navigator.onLine, run: async () => {
-  if (!chatVisible() && Date.now() - lastChatPoll < 80000) return; // closed chat: poll rarely
-  lastChatPoll = Date.now();
-  await staffComms.pollOnce();
-} });
-sync.start();
-let attTick = 0;
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && st.sess) loadAttendance(false);
-});
-// Stop the camera the moment the app goes to the background (battery + privacy).
-document.addEventListener("visibilitychange", () => { if (document.hidden && st.qrOn) { try { stopQr(); } catch (_) {} } });
+    await promptBiometricAssertion(
