@@ -1,5 +1,5 @@
 import { createQuickChatController } from "./webrtc-chat.js";
-import { apiCall, getMasterApiUrl } from "./config.js";
+import { apiCall } from "./config.js";
 import { createSyncManager } from "./sync-manager.js";
 import { renderQrToCanvas } from "./qr-engine.js";
 
@@ -43,6 +43,25 @@ function initials(name) {
 
 function baseUrl() {
   return window.location.origin + window.location.pathname.replace(/\/[^/]*$/, "");
+}
+
+function formatBase60FromEmpOrHours(empOrHours, fallbackSeconds = null) {
+  let totalSec = 0;
+  if (typeof empOrHours === "object" && empOrHours !== null) {
+    if (Number.isFinite(Number(empOrHours.working_seconds))) {
+      totalSec = Math.max(0, Math.floor(Number(empOrHours.working_seconds)));
+    } else {
+      totalSec = Math.max(0, Math.floor((Number(empOrHours.working_hours) || 0) * 3600));
+    }
+  } else if (Number.isFinite(Number(fallbackSeconds))) {
+    totalSec = Math.max(0, Math.floor(Number(fallbackSeconds)));
+  } else {
+    totalSec = Math.max(0, Math.floor((Number(empOrHours) || 0) * 3600));
+  }
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
 }
 
 // Sidebar View Switcher
@@ -131,7 +150,6 @@ async function loadDash() {
     sess.logs = d.logs || [];
 
     document.getElementById("sbCompTag").textContent = d.tenant.company_id;
-    document.getElementById("sheetLinkBtn").href = d.tenant.buyer_sheet_url;
     document.getElementById("subDateLbl").textContent = `${d.tenant.company_name} • Date: ${d.selected_day} • IST: ${d.server_ist}`;
 
     document.getElementById("kTotal").textContent = String(d.kpis.total_employees).padStart(2, "0");
@@ -168,13 +186,6 @@ async function loadDash() {
   } finally {
     sess.isLoading = false;
   }
-}
-
-function formatClock60Hours(decimalHours) {
-  const totalMinutes = Math.max(0, Math.round((Number(decimalHours) || 0) * 60));
-  const hrs = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  return `${hrs}h ${String(mins).padStart(2, "0")}m`;
 }
 
 const CAL_NOTES_KEY = "attpro_cal_notes_v1";
@@ -266,7 +277,7 @@ function formatDashboardStatus(emp) {
 }
 
 function isBiometricVerifiedEmp(emp) {
-  return Number(emp.biometric_verified) === 1 || ["TWO_WAY_BIOMETRIC", "DIRECT_FINGER"].includes(String(emp.auth_mode || "").toUpperCase());
+  return Number(emp.biometric_verified) === 1 || ["TWO_WAY_BIOMETRIC", "DIRECT_FINGER", "ESSL_TWO_FINGER"].includes(String(emp.auth_mode || "").toUpperCase());
 }
 
 function renderAuthBadge(emp) {
@@ -311,11 +322,11 @@ function renderEmployeesDash() {
         <div class="metric-lbl">Status</div>
       </div>
       <div>
-        <div class="metric-val">${formatClock60Hours(e.working_hours)}</div>
+        <div class="metric-val">${formatBase60FromEmpOrHours(e)}</div>
         <div class="metric-lbl">Working</div>
       </div>
       <div>
-        <div class="metric-val">${formatClock60Hours(e.outside_hours)}</div>
+        <div class="metric-val">${formatBase60FromEmpOrHours(e.outside_hours)}</div>
         <div class="metric-lbl">Outside</div>
       </div>
       <div style="display:flex; gap:6px; justify-content:flex-end;">
@@ -329,7 +340,7 @@ function renderEmployeesDash() {
 function renderTopWorkers() {
   const box = document.getElementById("topWorkersList");
   if (!sess.topWorkers.length) {
-    box.innerHTML = `<div class="small muted">No logged hours for ${sess.selectedDay} yet.</div>`;
+    box.innerHTML = `<div class="small muted">No logged time for ${sess.selectedDay} yet.</div>`;
     return;
   }
   box.innerHTML = sess.topWorkers.map((w) => `
@@ -341,7 +352,7 @@ function renderTopWorkers() {
           <div class="emp-role" style="font-size:0.7rem;">${escHtml(w.role)}</div>
         </div>
       </div>
-      <div class="small" style="font-weight:700; color:#475569;">&#128337; ${formatClock60Hours(w.working_hours)}</div>
+      <div class="small" style="font-weight:700; color:#475569;">&#128337; ${formatBase60FromEmpOrHours(w)}</div>
     </div>
   `).join("");
 }
@@ -649,7 +660,7 @@ document.getElementById("sendAlertBtn").addEventListener("click", async () => {
 });
 
 document.getElementById("runBackupPruneBtn").addEventListener("click", async () => {
-  if (!confirm("Export logs older than 7 days to CSV in Google Drive and delete those old rows?")) return;
+  if (!confirm("Export logs older than 7 days to CSV and prune old rows?")) return;
   msg("backupMsg", "info", "Running 7-day backup & prune...");
   try {
     const r = await apiCall({ action: "admin_backup_and_prune", company_id: sess.cid, admin_pin: sess.pin, retention_days: 7 });
@@ -672,8 +683,8 @@ function downloadCsv(filename, headers, rows) {
 document.getElementById("exportPayrollBtn").addEventListener("click", () => {
   downloadCsv(
     `${escHtml(sess.cid)}_${sess.selectedDay}_Hours.csv`,
-    ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Auth_Mode", "Biometric_Verified", "Working_Hours", "Outside_Hours", "Patrols"],
-    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.auth_mode || "SIMPLE_BLINK", isBiometricVerifiedEmp(e) ? 1 : 0, e.working_hours, e.outside_hours, e.patrol_count])
+    ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Auth_Mode", "Biometric_Verified", "Working_Time", "Outside_Time", "Patrols"],
+    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.auth_mode || "SIMPLE_BLINK", isBiometricVerifiedEmp(e) ? 1 : 0, formatBase60FromEmpOrHours(e), formatBase60FromEmpOrHours(e.outside_hours), e.patrol_count])
   );
 });
 
