@@ -306,7 +306,7 @@ function renderEmployeesDash() {
       </div>
       <div style="display:flex; gap:6px; justify-content:flex-end;">
         ${e.phone ? `<a class="btn-sm green" href="tel:${escHtml(String(e.phone).replace(/[^0-9+]/g, ""))}" title="Call ${escHtml(e.full_name)}">&#128222; Call</a>` : ""}
-        ${e.last_selfie && /^https:\/\/drive\.google\.com\//i.test(e.last_selfie) ? `<a class="btn-sm primary" href="${escHtml(e.last_selfie)}" target="_blank" rel="noopener">Photo</a>` : ""}
+        ${e.last_selfie && /^https:\/\//i.test(e.last_selfie) ? `<a class="btn-sm primary" href="${escHtml(e.last_selfie)}" target="_blank" rel="noopener">Photo</a>` : ""}
       </div>
     </div>
   `).join("");
@@ -465,7 +465,7 @@ function renderCheckpoints() {
 
 function renderFootage() {
   const box = document.getElementById("footageGrid");
-  const withPhotos = sess.logs.filter((l) => l.selfie_url && /^https:\/\/drive\.google\.com\//i.test(l.selfie_url)).slice(0, 24);
+  const withPhotos = sess.logs.filter((l) => l.selfie_url && /^https:\/\//i.test(l.selfie_url)).slice(0, 24);
   if (!withPhotos.length) {
     box.innerHTML = `<div class="muted">No selfie footage captured yet.</div>`;
     return;

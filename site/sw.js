@@ -4,7 +4,7 @@
  *  - Google Apps Script API and any cross-origin request: never touched, never cached
  *  - only known app files are cached, so the cache can never grow without limit
  */
-const VERSION = "attandance-pro-v10-2";
+const VERSION = "attandance-pro-v11-cf";
 const SHELL = [
   "./", "./index.html", "./client.html", "./admin.html", "./superadmin.html",
   "./styles.css", "./config.js", "./sync-manager.js", "./client.js", "./qr-engine.js", "./admin.js", "./superadmin.js",

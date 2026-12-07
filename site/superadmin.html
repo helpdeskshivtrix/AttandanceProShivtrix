@@ -32,7 +32,7 @@
 
     <div id="saDashboard" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
       <section class="card">
-        <h3>Register / Link Company Google Sheet</h3>
+        <h3>Register / Manage Company (Cloudflare D1)</h3>
         <div class="g3">
           <div><label class="lbl" for="tCompanyId">Company ID</label><input type="text" id="tCompanyId" placeholder="SHIVTRIX" /></div>
           <div><label class="lbl" for="tCompanyName">Company Name</label><input type="text" id="tCompanyName" placeholder="ShivTrix Enterprises" /></div>
@@ -42,10 +42,10 @@
           <div><label class="lbl" for="tGeofenceM">Geofence (m)</label><input type="number" id="tGeofenceM" value="40" /></div>
         </div>
         <div class="g2">
-          <div><label class="lbl" for="tBuyerSheet">Google Sheet URL or ID (Shared as Editor)</label><input type="text" id="tBuyerSheet" placeholder="https://docs.google.com/spreadsheets/d/..." /></div>
+          <div><label class="lbl" for="tBuyerSheet">Database Mode (Auto-provisioned in D1)</label><input type="text" id="tBuyerSheet" value="Cloudflare D1 Edge SQL" readonly /></div>
           <div><label class="lbl" for="tPlanNotes">Notes</label><input type="text" id="tPlanNotes" placeholder="200 Staff Plan" /></div>
         </div>
-        <button id="saSaveTenantBtn" class="btn green" type="button">+ Save Company &amp; Initialize Tabs</button>
+        <button id="saSaveTenantBtn" class="btn green" type="button">+ Save Company in Cloudflare D1</button>
         <div id="saActionMsg" class="alert info hidden"></div>
       </section>
 

@@ -28,7 +28,7 @@ async function loadTenants() {
     list.forEach((t) => {
       const adminUrl = `${base}/admin.html?company=${encodeURIComponent(t.company_id)}`;
       const staffUrl = `${base}/client.html?company=${encodeURIComponent(t.company_id)}`;
-      const sheetUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(t.buyer_sheet_id)}/edit`;
+      
       const active = t.status === "ACTIVE";
       const row = document.createElement("div");
       row.className = "emp-row";
@@ -40,7 +40,7 @@ async function loadTenants() {
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn-sm primary" data-copy="${adminUrl}">Admin Link</button>
           <button class="btn-sm orange" data-copy="${staffUrl}">Staff Link</button>
-          <a class="btn-sm green" href="${sheetUrl}" target="_blank" rel="noopener">Sheet &#8599;</a>
+          <span class="pill blue">D1 SQL</span>
           <button class="btn-sm ${active ? "danger" : "green"}" data-tog="${escHtml(t.company_id)}" data-next="${active ? "SUSPENDED" : "ACTIVE"}">${active ? "Suspend" : "Activate"}</button>
         </div>
       `;
@@ -87,7 +87,7 @@ document.getElementById("saLoginBtn").addEventListener("click", () => unlock(doc
 document.getElementById("saLogoutBtn").addEventListener("click", async () => { try { await apiCall({action:"auth_logout"}); } catch(_) {} sessionStorage.removeItem("attpro_auth_token"); location.reload(); });
 document.getElementById("saRefreshBtn").addEventListener("click", loadTenants);
 document.getElementById("saSaveTenantBtn").addEventListener("click", async () => {
-  showMsg("saActionMsg", "info", "Linking Google Sheet...");
+  showMsg("saActionMsg", "info", "Provisioning company in Cloudflare D1...");
   try {
     const res = await apiCall({
       action: "super_upsert_tenant", auth_token: superToken,

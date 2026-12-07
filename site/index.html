@@ -54,7 +54,7 @@
         <div>
           <h3>Shivtrix Control</h3>
           <h2 style="font-size:1.05rem; margin-bottom:6px;">Super Admin Console</h2>
-          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Register buyer companies, link their Google Sheets, copy Admin/Staff links &amp; control subscriptions.</p>
+          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Register buyer companies, manage their Cloudflare D1 workspace, copy Admin/Staff links &amp; control subscriptions.</p>
         </div>
         <span class="btn ghost" style="text-align:center;">Open Super Admin &rarr;</span>
       </a>
@@ -63,7 +63,7 @@
     <section class="card">
       <h3>Server API Connection</h3>
       <div class="g2" style="align-items:center;">
-        <input type="url" id="apiInput" placeholder="https://script.google.com/macros/s/.../exec" style="margin-bottom:0;" />
+        <input type="url" id="apiInput" placeholder="https://attandance-pro-api.yourname.workers.dev" style="margin-bottom:0;" />
         <button id="saveApiBtn" class="btn green" style="margin-top:0;" type="button">Connect &amp; Verify Server</button>
       </div>
       <div id="apiMsg" class="alert info hidden"></div>
@@ -89,7 +89,7 @@
         } else throw new Error();
       } catch (_) {
         pill.className = "pill red"; pill.textContent = "Offline";
-        msg.className = "alert error"; msg.textContent = "Server unreachable. Check Code.gs Web App deployment.";
+        msg.className = "alert error"; msg.textContent = "Server unreachable. Check Cloudflare Worker deployment URL.";
         msg.classList.remove("hidden");
       }
     }
