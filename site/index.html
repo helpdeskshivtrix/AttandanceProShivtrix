@@ -36,7 +36,7 @@
         <div>
           <h3>Mobile / Field App</h3>
           <h2 style="font-size:1.05rem; margin-bottom:6px;">Staff Partner App</h2>
-          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Strict daily Shift-In / Patrol / Shift-Out lock, Gate QR, 40m GPS, Blink Selfie, Leave Request &amp; In-App Alerts.</p>
+          <p class="muted" style="font-size:0.84rem; margin-bottom:12px;">Strict daily Shift-In / Patrol / Shift-Out lock, Gate QR, 40m GPS, Blink Selfie, Biometric Passkey, Leave Request &amp; In-App Alerts.</p>
         </div>
         <span class="btn orange" style="text-align:center;">Open Staff App &rarr;</span>
       </a>
@@ -63,7 +63,7 @@
     <section class="card">
       <h3>Server API Connection</h3>
       <div class="g2" style="align-items:center;">
-        <input type="url" id="apiInput" placeholder="https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev/" style="margin-bottom:0;" />
+        <input type="url" id="apiInput" placeholder="https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev" style="margin-bottom:0;" />
         <button id="saveApiBtn" class="btn green" style="margin-top:0;" type="button">Connect &amp; Verify Server</button>
       </div>
       <div id="apiMsg" class="alert info hidden"></div>
@@ -72,16 +72,17 @@
 
   <script type="module">
     import { getMasterApiUrl, setMasterApiUrl } from "./config.js";
-    const DEFAULT_CF_WORKER_URL = "https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev/";
+    const DEFAULT_CF_WORKER_URL = "https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev";
     const pill = document.getElementById("srvPill");
     const inp = document.getElementById("apiInput");
     const msg = document.getElementById("apiMsg");
 
     async function verify(url) {
-      if (!url) { pill.className = "pill amber"; pill.textContent = "Not Connected"; return; }
-      inp.value = url;
+      const cleanUrl = String(url || "").trim().replace(/\/+$/, "");
+      if (!cleanUrl) { pill.className = "pill amber"; pill.textContent = "Not Connected"; return; }
+      inp.value = cleanUrl;
       try {
-        const res = await fetch(url, { method: "GET", redirect: "follow" });
+        const res = await fetch(cleanUrl, { method: "GET", redirect: "follow" });
         const d = await res.json();
         if (d && d.status === "ok") {
           pill.className = "pill green"; pill.textContent = "SERVER LIVE";
@@ -102,7 +103,7 @@
     });
 
     const initialUrl = getMasterApiUrl() || DEFAULT_CF_WORKER_URL;
-    if (!getMasterApiUrl()) inp.value = DEFAULT_CF_WORKER_URL;
+    inp.value = initialUrl;
     verify(initialUrl);
   </script>
 </body>
