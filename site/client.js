@@ -10,12 +10,15 @@ const SESS_KEY = "attpro_client_v8";
 const DB_NAME = "AttProOfflineDB_v8";
 const STORE = "punches";
 const BIO_CRED_KEY = "attpro_bio_cred_v1";
+const SUP_MODE_KEY = "attpro_supervisor_mode_v1";
 
 const st = {
   sess: JSON.parse(localStorage.getItem(SESS_KEY) || "null"),
   punch: "CHECK_IN",
   dfPunch: "CHECK_IN",
   verifyMethod: "SIMPLE_BLINK",
+  supervisorMode: localStorage.getItem(SUP_MODE_KEY) === "1",
+  esslStage1: null, // { companyId, staffId, credentialId, signCount, challenge }
   cpId: null,
   cp: null,
   gps: null,
@@ -101,6 +104,7 @@ async function qDel(id) {
 function escHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 }
+
 function getIST() {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
@@ -108,12 +112,20 @@ function getIST() {
   }).format(new Date());
 }
 
+function formatBase60HMS(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const remSec = sec % 60;
+  return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(remSec).padStart(2, "0")}s`;
+}
+
 function isNight() {
   const hr = parseInt(new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }).formatToParts(new Date()).find((p) => p.type === "hour")?.value || "12", 10);
   return hr >= APP_CONFIG.AUTO_NIGHT_FLASH_START_HR || hr < APP_CONFIG.AUTO_NIGHT_FLASH_END_HR;
 }
 
-// ---- WebAuthn Biometric Helpers ----
+// ---- Strict Per-User WebAuthn Biometric Helpers ----
 function strToBytes(str) {
   return new TextEncoder().encode(str);
 }
@@ -130,42 +142,57 @@ function bytesToB64Url(buf) {
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
+function normUserKey(cid, sid) {
+  return `${String(cid || "").trim().toUpperCase()}|${String(sid || "").trim().toUpperCase()}`;
+}
 function getBioMap() {
   try { return JSON.parse(localStorage.getItem(BIO_CRED_KEY) || "{}"); } catch (_) { return {}; }
 }
 function saveBioCred(cid, sid, credId) {
+  if (!cid || !sid || !credId) return;
   const map = getBioMap();
-  map[`${cid}|${sid}`] = credId;
+  map[normUserKey(cid, sid)] = credId;
   localStorage.setItem(BIO_CRED_KEY, JSON.stringify(map));
   updateBioBadgeUI();
 }
-function findBioCredForCompany(cid, sid) {
+function getExactUserBioCred(cid, sid) {
+  if (!cid || !sid) return "";
   const map = getBioMap();
-  if (sid && map[`${cid}|${sid}`]) return map[`${cid}|${sid}`];
-  const prefix = `${cid}|`;
-  const foundKey = Object.keys(map).find((k) => k.startsWith(prefix));
-  return foundKey ? map[foundKey] : "";
+  return String(map[normUserKey(cid, sid)] || "").trim();
 }
 function updateBioBadgeUI() {
   const el = document.getElementById("bioEnrollStatus");
   if (!el || !st.sess) return;
-  const cred = findBioCredForCompany(st.sess.company.company_id, st.sess.staff.staff_id);
+  const cred = getExactUserBioCred(st.sess.company.company_id, st.sess.staff.staff_id);
   if (cred) {
     el.className = "pill green";
-    el.textContent = "Biometric Ready";
+    el.textContent = `Biometric Bound (${st.sess.staff.staff_id})`;
   } else {
     el.className = "pill amber";
     el.textContent = "Biometric Not Enrolled";
   }
 }
 
+function applySupervisorModeUI() {
+  const btn = document.getElementById("supervisorModeBtn");
+  const banner = document.getElementById("supervisorBanner");
+  if (btn) {
+    btn.textContent = st.supervisorMode ? "Supervisor Mode: ON" : "Supervisor Mode: OFF";
+    btn.className = st.supervisorMode ? "btn-sm green" : "btn-sm";
+  }
+  if (banner) {
+    banner.classList.toggle("hidden", !st.supervisorMode);
+  }
+}
+
 async function enrollDeviceBiometric() {
   const msgEl = document.getElementById("bioEnrollMsg");
+  if (!st.sess) return;
   if (!window.PublicKeyCredential || !navigator.credentials) {
     if (msgEl) msgEl.textContent = "Biometrics/Passkeys not supported on this browser.";
     return;
   }
-  if (msgEl) msgEl.textContent = "Requesting device fingerprint / face prompt...";
+  if (msgEl) msgEl.textContent = `Enrolling per-user passkey for ${st.sess.staff.staff_id}...`;
   try {
     const opts = await apiCall({
       action: "passkey_register_options",
@@ -191,31 +218,36 @@ async function enrollDeviceBiometric() {
       action: "passkey_register_verify",
       credential_id: credId,
       public_key_b64: pubKeyB64,
+      challenge: opts.challenge,
       sign_count: 0
     });
     saveBioCred(st.sess.company.company_id, st.sess.staff.staff_id, credId);
-    if (msgEl) msgEl.textContent = "Biometric passkey enrolled! Direct Finger & Two-Way Biometric enabled.";
+    if (msgEl) msgEl.textContent = `Passkey bound to ${st.sess.staff.staff_id}@${st.sess.company.company_id}.`;
   } catch (err) {
     if (msgEl) msgEl.textContent = err?.message || "Biometric enrollment cancelled or failed.";
   }
 }
 
-async function promptBiometricAssertion(cid, sid) {
+async function promptPerUserBiometricAssertion(cid, sid, expectedCredId = "", challengeStr = "") {
   if (!window.PublicKeyCredential || !navigator.credentials) {
     throw new Error("Biometric passkeys are not supported on this device/browser.");
   }
-  const savedCredId = findBioCredForCompany(cid, sid);
+  const cleanCid = String(cid || "").trim().toUpperCase();
+  const cleanSid = String(sid || "").trim().toUpperCase();
+  const boundCred = expectedCredId || (cleanSid ? getExactUserBioCred(cleanCid, cleanSid) : "");
   const publicKey = {
-    challenge: strToBytes(`attpro-bio-${Date.now()}-${Math.random()}`),
+    challenge: strToBytes(challengeStr || `attpro-bio-${cleanCid}-${cleanSid}-${Date.now()}`),
     userVerification: "required",
     timeout: 45000
   };
-  if (savedCredId) {
-    publicKey.allowCredentials = [{ id: b64UrlToBytes(savedCredId), type: "public-key" }];
+  if (boundCred) {
+    publicKey.allowCredentials = [{ id: b64UrlToBytes(boundCred), type: "public-key" }];
   }
   const assertion = await navigator.credentials.get({ publicKey });
   const credId = bytesToB64Url(assertion.rawId);
-  if (sid) saveBioCred(cid, sid, credId);
+  if (boundCred && credId !== boundCred) {
+    throw new Error("Fingerprint does not match the bound passkey for this user.");
+  }
   return {
     credential_id: credId,
     sign_count: 1
@@ -223,7 +255,10 @@ async function promptBiometricAssertion(cid, sid) {
 }
 
 setInterval(() => {
-  if (st.sess) document.getElementById("pMeta").textContent = `${st.sess.staff.staff_id} • ${getIST()}`;
+  if (st.sess) {
+    const modeTag = st.supervisorMode ? " • SUPERVISOR" : "";
+    document.getElementById("pMeta").textContent = `${st.sess.staff.staff_id}${modeTag} • ${getIST()}`;
+  }
 }, 1000);
 
 function updateNet() {
@@ -243,8 +278,10 @@ async function updQ() {
 function applyShiftStateUI(shiftState) {
   if (!shiftState) return;
   document.getElementById("shiftStateLbl").textContent = shiftState.status_label || shiftState.state;
-  const totMin = Math.max(0, Math.round((Number(shiftState.working_hours || 0)) * 60));
-  document.getElementById("workHrsLbl").textContent = `${Math.floor(totMin / 60)}h ${String(totMin % 60).padStart(2, "0")}m`;
+  const sec = Number.isFinite(Number(shiftState.working_seconds))
+    ? Number(shiftState.working_seconds)
+    : Math.round((Number(shiftState.working_hours || 0)) * 3600);
+  document.getElementById("workHrsLbl").textContent = formatBase60HMS(sec);
 
   const allowed = shiftState.allowed_actions || [];
   const btnIn = document.getElementById("btnCheckIn");
@@ -393,6 +430,7 @@ function enterApp() {
   document.getElementById("authCard").classList.add("hidden");
   ["staffBar", "attCard", "notifCard", "scanCard", "staffCommsCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
 
+  applySupervisorModeUI();
   updateBioBadgeUI();
   applyShiftStateUI(st.sess.shift_state);
   renderNotifs(st.sess.notifications);
@@ -412,9 +450,13 @@ async function refreshSessionLive() {
     st.sess.checkpoints = d.checkpoints;
     st.sess.shift_state = d.shift_state;
     st.sess.notifications = d.notifications;
+    if (d.bound_credential_id && st.sess.company?.company_id && st.sess.staff?.staff_id) {
+      saveBioCred(st.sess.company.company_id, st.sess.staff.staff_id, d.bound_credential_id);
+    }
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     applyShiftStateUI(d.shift_state);
     renderNotifs(d.notifications);
+    updateBioBadgeUI();
   } catch (e) {
     if (/session expired|invalid session/i.test(String(e.message || ""))) {
       localStorage.removeItem("attpro_client_token");
@@ -439,6 +481,9 @@ document.getElementById("cLoginBtn").addEventListener("click", async () => {
     const d = await apiCall({ action: "client_auth", company_id: cid, staff_id: sid, employee_pin: employeePin });
     localStorage.setItem("attpro_client_token", d.auth_token);
     st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints, shift_state: d.shift_state, notifications: d.notifications };
+    if (d.bound_credential_id) {
+      saveBioCred(d.company.company_id, d.staff.staff_id, d.bound_credential_id);
+    }
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     m.classList.add("hidden");
     enterApp();
@@ -453,39 +498,113 @@ document.querySelectorAll("[data-df]").forEach((btn) => {
   });
 });
 
-document.getElementById("directFingerBtn").addEventListener("click", async () => {
+// ---- eSSL Two-Finger Flow: Company ID -> Finger 1 -> Finger 2 ----
+document.getElementById("esslFinger1Btn")?.addEventListener("click", async () => {
   const cid = document.getElementById("cCid").value.trim().toUpperCase();
   const sid = document.getElementById("cSid").value.trim().toUpperCase();
   const m = document.getElementById("cAuthMsg");
+  const stepLbl = document.getElementById("esslStepStatus");
+  const f2Btn = document.getElementById("esslFinger2Btn");
+
   if (!cid) {
     m.className = "alert error";
-    m.textContent = "Enter Company ID for Direct Finger Attendance.";
+    m.textContent = "Enter Company ID first for eSSL Two-Finger Attendance.";
     m.classList.remove("hidden");
     return;
   }
   m.className = "alert info";
-  m.textContent = "Verifying fingerprint / biometric...";
+  m.textContent = "Finger 1: Requesting challenge & verifying bound biometric...";
   m.classList.remove("hidden");
+
   try {
-    const bio = await promptBiometricAssertion(cid, sid);
+    const chRes = await apiCall({ action: "passkey_challenge", company_id: cid, staff_id: sid });
+    const boundCred = chRes.allowCredentials?.[0]?.id || (sid ? getExactUserBioCred(cid, sid) : "");
+    const bio1 = await promptPerUserBiometricAssertion(cid, sid, boundCred, chRes.challenge);
+
+    st.esslStage1 = {
+      companyId: cid,
+      staffId: sid,
+      credentialId: bio1.credential_id,
+      signCount: bio1.sign_count,
+      challenge: chRes.challenge
+    };
+    f2Btn?.classList.remove("hidden");
+    if (stepLbl) stepLbl.textContent = "Finger 1 verified! Now tap Step 2: Finger 2 (Confirm Punch).";
+    m.className = "alert success";
+    m.textContent = `Finger 1 accepted. Complete Finger 2 to sign in & punch (${st.dfPunch}).`;
+  } catch (e) {
+    st.esslStage1 = null;
+    f2Btn?.classList.add("hidden");
+    m.className = "alert error";
+    m.textContent = e.message || "Finger 1 verification failed.";
+  }
+});
+
+document.getElementById("esslFinger2Btn")?.addEventListener("click", async () => {
+  const m = document.getElementById("cAuthMsg");
+  const stepLbl = document.getElementById("esslStepStatus");
+  const f2Btn = document.getElementById("esslFinger2Btn");
+
+  if (!st.esslStage1) {
+    m.className = "alert error";
+    m.textContent = "Complete Step 1 (Finger 1) first.";
+    m.classList.remove("hidden");
+    return;
+  }
+
+  m.className = "alert info";
+  m.textContent = "Finger 2: Confirming second biometric scan...";
+  m.classList.remove("hidden");
+
+  try {
+    const ch2 = await apiCall({
+      action: "passkey_challenge",
+      company_id: st.esslStage1.companyId,
+      staff_id: st.esslStage1.staffId
+    });
+    const bio2 = await promptPerUserBiometricAssertion(
+      st.esslStage1.companyId,
+      st.esslStage1.staffId,
+      st.esslStage1.credentialId,
+      ch2.challenge
+    );
+
     const d = await apiCall({
       action: "passkey_login",
-      company_id: cid,
-      credential_id: bio.credential_id,
-      sign_count: bio.sign_count,
-      auth_mode: "DIRECT_FINGER",
+      company_id: st.esslStage1.companyId,
+      staff_id: st.esslStage1.staffId,
+      credential_id: bio2.credential_id,
+      challenge: ch2.challenge,
+      sign_count: bio2.sign_count + 1,
+      auth_mode: "ESSL_TWO_FINGER",
       biometric_verified: 1
     });
+
+    saveBioCred(d.company.company_id, d.staff.staff_id, bio2.credential_id);
     localStorage.setItem("attpro_client_token", d.auth_token);
-    st.sess = { company: d.company, staff: d.staff, checkpoints: d.checkpoints, shift_state: d.shift_state, notifications: d.notifications };
+    st.sess = {
+      company: d.company,
+      staff: d.staff,
+      checkpoints: d.checkpoints,
+      shift_state: d.shift_state,
+      notifications: d.notifications
+    };
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
-    m.className = "alert success";
-    m.textContent = `Biometric verified for ${d.staff.full_name} (${d.staff.staff_id}). Ready to punch (${st.dfPunch})!`;
+    st.esslStage1 = null;
+    f2Btn?.classList.add("hidden");
+    if (stepLbl) stepLbl.textContent = "eSSL Two-Finger verified! Session active.";
+    m.classList.add("hidden");
     enterApp();
   } catch (e) {
     m.className = "alert error";
-    m.textContent = e.message || "Biometric sign-in failed.";
+    m.textContent = e.message || "Finger 2 confirmation failed.";
   }
+});
+
+document.getElementById("supervisorModeBtn")?.addEventListener("click", () => {
+  st.supervisorMode = !st.supervisorMode;
+  localStorage.setItem(SUP_MODE_KEY, st.supervisorMode ? "1" : "0");
+  applySupervisorModeUI();
 });
 
 document.getElementById("enrollBioBtn")?.addEventListener("click", enrollDeviceBiometric);
@@ -833,7 +952,11 @@ document.getElementById("cancelBlinkBtn").addEventListener("click", () => {
 async function finishBiometricPunch() {
   const ist = getIST(), ep = Date.now();
   try {
-    await promptBiometricAssertion(st.sess.company.company_id, st.sess.staff.staff_id);
+    const boundCred = getExactUserBioCred(st.sess.company.company_id, st.sess.staff.staff_id);
+    if (!boundCred) {
+      throw new Error("Enroll your per-user biometric passkey first before using Biometric Passkey punch.");
+    }
+    const bio = await promptPerUserBiometricAssertion(st.sess.company.company_id, st.sess.staff.staff_id, boundCred);
     const rec = {
       action: "client_punch",
       record_id: "AP-" + ep + "-" + Math.random().toString(36).substring(2, 6).toUpperCase(),
@@ -852,6 +975,7 @@ async function finishBiometricPunch() {
       liveness_status: "BIOMETRIC_VERIFIED",
       auth_mode: "TWO_WAY_BIOMETRIC",
       biometric_verified: 1,
+      credential_id: bio.credential_id,
       selfie_base64: ""
     };
     await qPut(rec);
