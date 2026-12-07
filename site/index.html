@@ -63,7 +63,7 @@
     <section class="card">
       <h3>Server API Connection</h3>
       <div class="g2" style="align-items:center;">
-        <input type="url" id="apiInput" placeholder="https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev" style="margin-bottom:0;" />
+        <input type="url" id="apiInput" placeholder="https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev" style="margin-bottom:0;" />
         <button id="saveApiBtn" class="btn green" style="margin-top:0;" type="button">Connect &amp; Verify Server</button>
       </div>
       <div id="apiMsg" class="alert info hidden"></div>
@@ -72,7 +72,7 @@
 
   <script type="module">
     import { getMasterApiUrl, setMasterApiUrl } from "./config.js";
-    const DEFAULT_CF_WORKER_URL = "https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev";
+    const DEFAULT_CF_WORKER_URL = "https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev";
     const pill = document.getElementById("srvPill");
     const inp = document.getElementById("apiInput");
     const msg = document.getElementById("apiMsg");
