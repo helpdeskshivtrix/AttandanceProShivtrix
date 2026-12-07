@@ -33,6 +33,7 @@
         <h2 style="font-size:1.08rem; margin-top:8px;">Staff Sign-In</h2>
         <p class="muted" style="font-size:0.8rem;">Sign in with PIN or use eSSL Two-Finger Attendance</p>
       </div>
+      <div id="loginAttDoneBox" class="alert success hidden" style="margin-top:0; margin-bottom:10px;"></div>
       <label class="lbl" for="cCid">Company ID</label>
       <input type="text" id="cCid" placeholder="SHIVTRIX" />
       <label class="lbl" for="cSid">Staff ID (Required for PIN or bound finger check)</label>
@@ -62,6 +63,7 @@
           <div class="small muted" id="pMeta">IST: --:--:--</div>
         </div>
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span id="attDonePill" class="pill green hidden">Attendance Done</span>
           <button id="supervisorModeBtn" class="btn-sm" type="button">Supervisor Mode: OFF</button>
           <span id="qPill" class="pill blue">Q: 0</span>
           <button id="cExitBtn" class="btn-sm danger" type="button">Exit</button>
@@ -196,7 +198,7 @@
     </section>
 
     <section id="doneCard" class="mob-card hidden">
-      <h2 style="font-size:1rem; margin-bottom:6px;">Punch Logged</h2>
+      <h2 id="doneHeading" style="font-size:1rem; margin-bottom:6px;">Punch Logged</h2>
       <div id="doneSummary" class="alert info"></div>
       <div id="syncMsg" class="alert info">Syncing...</div>
       <button id="syncBtn" class="btn green" type="button">Manual Sync (40s Auto)</button>
