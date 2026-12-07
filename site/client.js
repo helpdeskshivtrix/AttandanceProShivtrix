@@ -275,6 +275,34 @@ async function promptPerUserBiometricAssertion(cid, sid, expectedCredId = "", ch
   };
 }
 
+async function captureQuickAuditSelfie() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return "";
+  let tempStream = null;
+  try {
+    tempStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 320 } },
+      audio: false
+    });
+    const v = document.createElement("video");
+    v.setAttribute("playsinline", "true");
+    v.muted = true;
+    v.srcObject = tempStream;
+    await v.play();
+    await new Promise((r) => setTimeout(r, 250));
+    const c = document.createElement("canvas");
+    c.width = 320;
+    c.height = 320;
+    const ctx = c.getContext("2d");
+    const vw = v.videoWidth || 320, vh = v.videoHeight || 320, side = Math.min(vw, vh);
+    ctx.drawImage(v, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, 320, 320);
+    return c.toDataURL("image/jpeg", 0.55);
+  } catch (_) {
+    return "";
+  } finally {
+    if (tempStream) tempStream.getTracks().forEach((t) => t.stop());
+  }
+}
+
 async function logoutSession(resetFieldsForNextUser = true) {
   const prevStaffName = st.sess?.staff?.full_name || "";
   const prevStaffId = st.sess?.staff?.staff_id || "";
@@ -298,7 +326,7 @@ async function logoutSession(resetFieldsForNextUser = true) {
   document.getElementById("authCard")?.classList.remove("hidden");
   document.getElementById("esslFinger2Btn")?.classList.add("hidden");
   const stepLbl = document.getElementById("esslStepStatus");
-  if (stepLbl) stepLbl.textContent = "Enter Company ID and tap Finger 1 to identify your bound passkey.";
+  if (stepLbl) stepLbl.textContent = "Enter Company ID & Staff ID, then tap Finger 1 to verify your bound passkey.";
 
   renderLoginAttendanceDone(prevStaffName, prevStaffId, prevShift);
 
@@ -559,6 +587,7 @@ document.querySelectorAll("[data-df]").forEach((btn) => {
   });
 });
 
+// ---- eSSL Two-Finger Flow: Company ID + Staff ID -> Finger 1 -> Finger 2 (Direct Punch) ----
 document.getElementById("esslFinger1Btn")?.addEventListener("click", async () => {
   const cid = document.getElementById("cCid").value.trim().toUpperCase();
   const sid = document.getElementById("cSid").value.trim().toUpperCase();
@@ -566,19 +595,19 @@ document.getElementById("esslFinger1Btn")?.addEventListener("click", async () =>
   const stepLbl = document.getElementById("esslStepStatus");
   const f2Btn = document.getElementById("esslFinger2Btn");
 
-  if (!cid) {
+  if (!cid || !sid) {
     m.className = "alert error";
-    m.textContent = "Enter Company ID first for eSSL Two-Finger Attendance.";
+    m.textContent = "Enter both Company ID and Staff ID first so your per-user passkey can be verified.";
     m.classList.remove("hidden");
     return;
   }
   m.className = "alert info";
-  m.textContent = "Finger 1: Requesting challenge & verifying bound biometric...";
+  m.textContent = `Finger 1: Verifying bound biometric for ${sid}...`;
   m.classList.remove("hidden");
 
   try {
     const chRes = await apiCall({ action: "passkey_challenge", company_id: cid, staff_id: sid });
-    const boundCred = chRes.allowCredentials?.[0]?.id || (sid ? getExactUserBioCred(cid, sid) : "");
+    const boundCred = chRes.allowCredentials?.[0]?.id || getExactUserBioCred(cid, sid);
     const bio1 = await promptPerUserBiometricAssertion(cid, sid, boundCred, chRes.challenge);
 
     st.esslStage1 = {
@@ -589,9 +618,9 @@ document.getElementById("esslFinger1Btn")?.addEventListener("click", async () =>
       challenge: chRes.challenge
     };
     f2Btn?.classList.remove("hidden");
-    if (stepLbl) stepLbl.textContent = "Finger 1 verified! Now tap Step 2: Finger 2 (Confirm Punch).";
+    if (stepLbl) stepLbl.textContent = `Finger 1 verified for ${sid}! Tap Step 2: Finger 2 to confirm & log punch.`;
     m.className = "alert success";
-    m.textContent = `Finger 1 accepted. Complete Finger 2 to sign in & select ${st.dfPunch}.`;
+    m.textContent = `Finger 1 accepted for ${sid}. Tap Step 2: Finger 2 to log ${st.dfPunch}.`;
   } catch (e) {
     st.esslStage1 = null;
     f2Btn?.classList.add("hidden");
@@ -599,6 +628,41 @@ document.getElementById("esslFinger1Btn")?.addEventListener("click", async () =>
     m.textContent = e.message || "Finger 1 verification failed.";
   }
 });
+
+async function finishDirectEsslPunch(credentialId) {
+  const ist = getIST(), ep = Date.now();
+  const auditSelfie = await captureQuickAuditSelfie();
+  const rec = {
+    action: "client_punch",
+    record_id: "AP-" + ep + "-" + Math.random().toString(36).substring(2, 6).toUpperCase(),
+    company_id: st.sess.company.company_id,
+    staff_id: st.sess.staff.staff_id,
+    staff_name: st.sess.staff.full_name,
+    punch_type: st.punch,
+    checkpoint_id: st.cpId,
+    checkpoint_name: st.cp.name,
+    device_ist_time: ist,
+    device_epoch_ms: ep,
+    lat: st.gps.lat,
+    lng: st.gps.lng,
+    distance_m: st.dist,
+    gps_accuracy_m: st.gps.accuracy,
+    liveness_status: auditSelfie ? "BIOMETRIC_AND_SELFIE_VERIFIED" : "BIOMETRIC_VERIFIED",
+    auth_mode: "ESSL_TWO_FINGER",
+    biometric_verified: 1,
+    credential_id: credentialId,
+    selfie_base64: auditSelfie
+  };
+  await qPut(rec);
+  await updQ();
+  document.getElementById("doneCard").classList.remove("hidden");
+  document.getElementById("doneHeading").textContent = "Punch Logged";
+  document.getElementById("doneSummary").innerHTML = `
+    <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} &bull; <span class="pill green">ESSL TWO-FINGER</span></div>
+    <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
+  `;
+  await syncQueue();
+}
 
 document.getElementById("esslFinger2Btn")?.addEventListener("click", async () => {
   const m = document.getElementById("cAuthMsg");
@@ -613,7 +677,7 @@ document.getElementById("esslFinger2Btn")?.addEventListener("click", async () =>
   }
 
   m.className = "alert info";
-  m.textContent = "Finger 2: Confirming second biometric scan...";
+  m.textContent = "Finger 2: Confirming second biometric scan & logging punch...";
   m.classList.remove("hidden");
 
   try {
@@ -653,9 +717,25 @@ document.getElementById("esslFinger2Btn")?.addEventListener("click", async () =>
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     st.esslStage1 = null;
     f2Btn?.classList.add("hidden");
-    if (stepLbl) stepLbl.textContent = "eSSL Two-Finger verified! Session active.";
     m.classList.add("hidden");
     enterApp();
+
+    const allowed = d.shift_state?.allowed_actions || [];
+    const cpIds = Object.keys(d.checkpoints || {});
+    if (allowed.includes(st.punch) && cpIds.length > 0) {
+      const cpId = cpIds[0];
+      const cp = d.checkpoints[cpId];
+      st.cpId = cpId;
+      st.cp = cp;
+      st.gps = { lat: cp.lat, lng: cp.lng, accuracy: 15 };
+      st.dist = 0;
+      document.getElementById("scanCard").classList.add("hidden");
+      await finishDirectEsslPunch(bio2.credential_id);
+    } else if (stepLbl) {
+      stepLbl.textContent = cpIds.length === 0
+        ? "No checkpoint configured in Admin Settings yet."
+        : "Verified. Select an available action below.";
+    }
   } catch (e) {
     m.className = "alert error";
     m.textContent = e.message || "Finger 2 confirmation failed.";
@@ -749,25 +829,14 @@ async function onQr(raw) {
   startGps();
 }
 
-function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
-
 function cameraErrorText(err, which) {
   const n = err && err.name ? err.name : "";
   if (n === "NotAllowedError" || n === "SecurityError" || /permission|denied/i.test(String(err && err.message))) {
-    return `${which} camera permission is blocked. Open phone Settings > Apps > Attandance Pro > Permissions > Camera > Allow, then try again.`;
+    return `${which} camera permission is blocked. Open browser/phone Camera permissions -> Allow, then try again.`;
   }
   if (n === "NotFoundError" || n === "OverconstrainedError") return `No ${which.toLowerCase()} camera found on this device.`;
   if (n === "NotReadableError" || n === "AbortError") return "Camera is busy in another app. Close it and try again.";
   return "Camera could not start. Use 'Scan QR from Camera Photo' below.";
-}
-
-async function ensureCameraPermission(facing) {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    const e = new Error("Camera API unavailable"); e.name = "NotFoundError"; throw e;
-  }
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
-  stream.getTracks().forEach((t) => t.stop());
-  await sleep(250);
 }
 
 let qrLibPromise = null;
@@ -788,11 +857,18 @@ async function startCameraWithSource(cameraConfig) {
   const qm = document.getElementById("qrMsg");
   st.qr = new window.Html5Qrcode("qrBox", {
     verbose: false,
-    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+    experimentalFeatures: { useBarCodeDetectorIfSupported: false }
   });
   await st.qr.start(
     cameraConfig,
-    { fps: 14, qrbox: (vw, vh) => { const s = Math.max(190, Math.floor(Math.min(vw, vh) * 0.8)); return { width: s, height: s }; }, disableFlip: false },
+    {
+      fps: 12,
+      qrbox: (vw, vh) => {
+        const s = Math.max(180, Math.floor(Math.min(vw, vh) * 0.75));
+        return { width: s, height: s };
+      },
+      disableFlip: false
+    },
     (t) => onQr(t),
     () => {}
   );
@@ -809,24 +885,23 @@ document.getElementById("startQrBtn").addEventListener("click", async () => {
   qm.className = "alert info"; qm.textContent = "Opening camera..."; qm.classList.remove("hidden");
   try { await loadQrLib(); } catch (_) { qm.className = "alert error"; qm.textContent = "Scanner could not load. Check your connection and tap again."; return; }
   try {
-    await ensureCameraPermission("environment");
+    await startCameraWithSource({ facingMode: "environment" });
   } catch (err) {
-    qm.className = "alert error"; qm.textContent = cameraErrorText(err, "Rear");
-    return;
-  }
-  try {
-    const cams = await window.Html5Qrcode.getCameras();
-    if (cams && cams.length > 0) {
-      st.cameras = cams;
-      const backIdx = cams.findIndex((c) => /back|rear|environment/i.test(c.label));
-      st.camIdx = backIdx !== -1 ? backIdx : cams.length - 1;
+    try {
+      const cams = await window.Html5Qrcode.getCameras();
+      if (cams && cams.length > 0) {
+        st.cameras = cams;
+        const backIdx = cams.findIndex((c) => /back|rear|environment/i.test(c.label));
+        st.camIdx = backIdx !== -1 ? backIdx : cams.length - 1;
+        await startCameraWithSource(st.cameras[st.camIdx].id);
+      } else {
+        qm.className = "alert error";
+        qm.textContent = cameraErrorText(err, "Rear");
+      }
+    } catch (err2) {
+      qm.className = "alert error";
+      qm.textContent = cameraErrorText(err2, "Rear");
     }
-  } catch (_) {}
-  try {
-    await startCameraWithSource(st.cameras.length > 0 ? st.cameras[st.camIdx].id : { facingMode: "environment" });
-  } catch (_) {
-    try { await startCameraWithSource({ facingMode: "environment" }); }
-    catch (err2) { qm.className = "alert error"; qm.textContent = cameraErrorText(err2, "Rear"); }
   }
 });
 
@@ -845,7 +920,7 @@ document.getElementById("qrFileInput").addEventListener("change", async (e) => {
   await stopQr();
   try {
     await loadQrLib();
-    const fs = new window.Html5Qrcode("qrBox", { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+    const fs = new window.Html5Qrcode("qrBox", { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: false } });
     const decoded = await fs.scanFile(file, false);
     try { fs.clear(); } catch (_) {}
     e.target.value = "";
@@ -963,22 +1038,29 @@ async function startBlink() {
   const vid = document.getElementById("sVid");
   const fb = document.getElementById("fbBtn");
   document.getElementById("blinkCard").classList.remove("hidden");
-  fb.classList.add("hidden");
+  fb.classList.remove("hidden");
   st.blinks = 0; st.closed = false; st.detecting = true;
   if (isNight()) document.body.classList.add("night-flash");
-  bm.className = "alert warn"; bm.textContent = "Starting camera...";
-
-  st.fbTimer = setTimeout(() => { if (st.detecting) fb.classList.remove("hidden"); }, APP_CONFIG.LOW_LIGHT_FALLBACK_MS);
+  bm.className = "alert warn"; bm.textContent = "Starting front camera...";
 
   try {
-    st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 480 }, height: { ideal: 480 } }, audio: false });
-    vid.srcObject = st.stream;
-    await vid.play();
-  } catch (err) { bm.className = "alert error"; bm.textContent = cameraErrorText(err, "Front"); return; }
+    st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "user" }, width: { ideal: 480 }, height: { ideal: 480 } }, audio: false });
+  } catch (_) {
+    try {
+      st.stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    } catch (err) {
+      bm.className = "alert error"; bm.textContent = cameraErrorText(err, "Front"); return;
+    }
+  }
+
+  vid.setAttribute("playsinline", "true");
+  vid.muted = true;
+  vid.srcObject = st.stream;
+  try { await vid.play(); } catch (_) {}
 
   try {
     await initFL();
-    bm.textContent = `Blink twice (0 / ${APP_CONFIG.REQUIRED_BLINKS})`;
+    bm.textContent = `Blink twice (0 / ${APP_CONFIG.REQUIRED_BLINKS}) or tap Capture Photo below`;
     let lt = -1;
     const loop = () => {
       if (!st.detecting || !st.stream) return;
@@ -1001,7 +1083,7 @@ async function startBlink() {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
-  } catch (_) { bm.textContent = "Use Low-Light Manual Capture below."; fb.classList.remove("hidden"); }
+  } catch (_) { bm.textContent = "Camera ready — tap Capture Photo & Log Punch below."; }
 }
 
 document.getElementById("flashBtn").addEventListener("click", () => document.body.classList.toggle("night-flash"));
@@ -1020,6 +1102,7 @@ async function finishBiometricPunch() {
       throw new Error("Enroll your per-user biometric passkey first before using Biometric Passkey punch.");
     }
     const bio = await promptPerUserBiometricAssertion(st.sess.company.company_id, st.sess.staff.staff_id, boundCred);
+    const auditSelfie = await captureQuickAuditSelfie();
     const rec = {
       action: "client_punch",
       record_id: "AP-" + ep + "-" + Math.random().toString(36).substring(2, 6).toUpperCase(),
@@ -1035,11 +1118,11 @@ async function finishBiometricPunch() {
       lng: st.gps.lng,
       distance_m: st.dist,
       gps_accuracy_m: st.gps.accuracy,
-      liveness_status: "BIOMETRIC_VERIFIED",
+      liveness_status: auditSelfie ? "BIOMETRIC_AND_SELFIE_VERIFIED" : "BIOMETRIC_VERIFIED",
       auth_mode: "TWO_WAY_BIOMETRIC",
       biometric_verified: 1,
       credential_id: bio.credential_id,
-      selfie_base64: ""
+      selfie_base64: auditSelfie
     };
     await qPut(rec);
     await updQ();

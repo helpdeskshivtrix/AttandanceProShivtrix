@@ -36,22 +36,22 @@
       <div id="loginAttDoneBox" class="alert success hidden" style="margin-top:0; margin-bottom:10px;"></div>
       <label class="lbl" for="cCid">Company ID</label>
       <input type="text" id="cCid" placeholder="SHIVTRIX" />
-      <label class="lbl" for="cSid">Staff ID (Required for PIN or bound finger check)</label>
+      <label class="lbl" for="cSid">Staff ID (Required for PIN or shared-device finger check)</label>
       <input type="text" id="cSid" placeholder="EMP-101" autocomplete="username" />
       <label class="lbl" for="cPin">Employee PIN / Password</label>
       <input type="password" id="cPin" placeholder="Your employee PIN" autocomplete="current-password" />
       <button id="cLoginBtn" class="btn primary" type="button">Go Online</button>
 
       <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
-        <div class="small muted" style="margin-bottom:6px;"><strong>eSSL Two-Finger Attendance</strong> (Company ID &rarr; Finger 1 &rarr; Finger 2)</div>
+        <div class="small muted" style="margin-bottom:6px;"><strong>eSSL Two-Finger Attendance</strong> (Company ID + Staff ID &rarr; Finger 1 &rarr; Finger 2)</div>
         <div class="action-pills" style="margin-bottom:8px;">
           <button id="dfCheckIn" class="act-btn active" data-df="CHECK_IN" type="button">IN</button>
           <button id="dfPatrol" class="act-btn" data-df="PATROL" type="button">PATROL</button>
           <button id="dfCheckOut" class="act-btn" data-df="CHECK_OUT" type="button">OUT</button>
         </div>
         <button id="esslFinger1Btn" class="btn green" type="button">&#128400; Step 1: Finger 1 (Identify User)</button>
-        <button id="esslFinger2Btn" class="btn primary hidden" style="margin-top:6px;" type="button">&#128400; Step 2: Finger 2 (Confirm Punch)</button>
-        <div id="esslStepStatus" class="small muted" style="margin-top:6px;">Enter Company ID and tap Finger 1 to identify your bound passkey.</div>
+        <button id="esslFinger2Btn" class="btn primary hidden" style="margin-top:6px;" type="button">&#128400; Step 2: Finger 2 (Confirm &amp; Punch)</button>
+        <div id="esslStepStatus" class="small muted" style="margin-top:6px;">Enter Company ID &amp; Staff ID, then tap Finger 1 to verify your bound passkey.</div>
       </div>
       <div id="cAuthMsg" class="alert error hidden"></div>
     </section>
@@ -186,14 +186,14 @@
     </section>
 
     <section id="blinkCard" class="mob-card hidden">
-      <h2 style="font-size:1rem; margin-bottom:6px;">Blink Twice to Verify</h2>
+      <h2 style="font-size:1rem; margin-bottom:6px;">Blink Twice or Capture Photo</h2>
       <div class="cam-box">
         <video id="sVid" autoplay playsinline muted></video>
         <canvas id="sCan" class="hidden"></canvas>
       </div>
       <div id="bMsg" class="alert warn">Starting camera...</div>
       <button id="flashBtn" class="btn ghost" type="button">Toggle Night Flash</button>
-      <button id="fbBtn" class="btn orange hidden" type="button">Low-Light Manual Capture</button>
+      <button id="fbBtn" class="btn orange" type="button">Capture Photo &amp; Log Punch</button>
       <button id="cancelBlinkBtn" class="btn ghost" type="button">Cancel</button>
     </section>
 
