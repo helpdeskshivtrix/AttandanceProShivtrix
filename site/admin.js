@@ -64,6 +64,9 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
       vNotifications: "Notifications & Call Dispatch"
     };
     document.getElementById("pageTitle").textContent = titles[target] || "Attendance Dashboard";
+    if (target === "vNotifications" && sess.cid && sessionStorage.getItem("attpro_auth_token")) {
+      loadDash();
+    }
   });
 });
 
@@ -92,7 +95,6 @@ function showLivePulse(text) {
 }
 
 // Selective rendering: a section is rebuilt only when its data really changed.
-// This keeps typing/scroll position intact and avoids 9 full re-renders every 40 s.
 const renderSigs = {};
 function renderIf(key, data, fn) {
   let sig;
@@ -154,7 +156,7 @@ async function loadDash() {
     renderIf("manage", sess.employees, renderManageEmployees);
     renderIf("checkpoints", sess.cps, renderCheckpoints);
     renderIf("footage", [dayKey, sess.logs], renderFootage);
-    renderIf("alerts", sess.alerts, renderNotifications);
+    renderIf("alerts", [dayKey, sess.alerts], renderNotifications);
     renderIf("backups", sess.backups, renderBackups);
   } catch (e) {
     showLivePulse("Retry pending");
@@ -169,7 +171,6 @@ async function loadDash() {
     sess.isLoading = false;
   }
 }
-
 
 function formatClock60Hours(decimalHours) {
   const totalMinutes = Math.max(0, Math.round((Number(decimalHours) || 0) * 60));
@@ -250,7 +251,6 @@ document.getElementById("calNextBtn").addEventListener("click", () => {
   if (sess.calMonth > 11) { sess.calMonth = 0; sess.calYear++; }
   renderCalendar();
 });
-
 
 function formatDashboardStatus(emp) {
   const state = String(emp.shift_state || "").toUpperCase();
@@ -486,15 +486,23 @@ function renderFootage() {
   `).join("");
 }
 
+function alertBadgeClass(type) {
+  const t = String(type || "").toUpperCase();
+  if (t === "CHECK_IN" || t === "APPROVED") return "green";
+  if (t === "CHECK_OUT" || t === "REJECTED") return "red";
+  if (t === "LEAVE_REQ" || t === "PATROL") return "amber";
+  return "blue";
+}
+
 function renderNotifications() {
   const box = document.getElementById("notifFeed");
   if (!sess.alerts.length) {
-    box.innerHTML = `<div class="muted">No notifications yet.</div>`;
+    box.innerHTML = `<div class="muted">No live alerts or activity yet. Broadcast an alert above or wait for staff punches.</div>`;
     return;
   }
   box.innerHTML = sess.alerts.map((a) => `
     <div class="emp-row" style="grid-template-columns: auto 1fr auto;">
-      <span class="pill blue">${escHtml(a.type)}</span>
+      <span class="pill ${alertBadgeClass(a.type)}">${escHtml(a.type)}</span>
       <div><strong>${escHtml(a.target)}</strong> — ${escHtml(a.message)}</div>
       <div class="small muted">${escHtml(a.time_ist)}</div>
     </div>
@@ -621,7 +629,8 @@ document.getElementById("sendAlertBtn").addEventListener("click", async () => {
     msg("alertSendMsg", "success", "In-App notification sent!");
     document.getElementById("nTitle").value = "";
     document.getElementById("nMsg").value = "";
-    loadDash();
+    renderSigs.alerts = "";
+    await loadDash();
   } catch (e) { msg("alertSendMsg", "error", e.message); }
 });
 
@@ -662,7 +671,6 @@ document.getElementById("exportLogsBtn").addEventListener("click", () => {
   );
 });
 
-
 document.getElementById("todayJumpBtn")?.addEventListener("click", () => {
   sess.selectedDay = "";
   const now = new Date();
@@ -679,12 +687,17 @@ window.addEventListener("popstate", () => {
   loadDash();
 });
 
-// One sync manager (see sync-manager.js): it already wakes up on visibility/online events.
+// One sync manager: wakes up on visibility/online/focus events and polls every 40s.
 const adminSync = createSyncManager();
 const adminAuthed = () => !!(sess.cid && sessionStorage.getItem("attpro_auth_token"));
 adminSync.add("dash", { priority: 2, everyMs: 40000, when: adminAuthed, run: loadDash });
 window.addEventListener("focus", () => { if (adminAuthed()) adminSync.kick("dash"); });
-if (sess.cid && sessionStorage.getItem("attpro_auth_token")) { sess.pin = "SESSION"; document.getElementById("loginView").classList.add("hidden"); document.getElementById("shellView").classList.remove("hidden"); loadDash(); }
+if (sess.cid && sessionStorage.getItem("attpro_auth_token")) {
+  sess.pin = "SESSION";
+  document.getElementById("loginView").classList.add("hidden");
+  document.getElementById("shellView").classList.remove("hidden");
+  loadDash();
+}
 
 function renderAdminAndStaffQr() {
   const box = document.getElementById("accessQrGrid");
