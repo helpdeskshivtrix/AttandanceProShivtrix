@@ -18,7 +18,7 @@ const st = {
   dfPunch: "CHECK_IN",
   verifyMethod: "SIMPLE_BLINK",
   supervisorMode: localStorage.getItem(SUP_MODE_KEY) === "1",
-  esslStage1: null, // { companyId, staffId, credentialId, signCount, challenge }
+  esslStage1: null,
   cpId: null,
   cp: null,
   gps: null,
@@ -125,7 +125,7 @@ function isNight() {
   return hr >= APP_CONFIG.AUTO_NIGHT_FLASH_START_HR || hr < APP_CONFIG.AUTO_NIGHT_FLASH_END_HR;
 }
 
-// ---- Strict Per-User WebAuthn Biometric Helpers ----
+// ---- Shared-Device Multi-User Per-User Biometric Helpers ----
 function strToBytes(str) {
   return new TextEncoder().encode(str);
 }
@@ -252,6 +252,35 @@ async function promptPerUserBiometricAssertion(cid, sid, expectedCredId = "", ch
     credential_id: credId,
     sign_count: 1
   };
+}
+
+async function logoutSession(resetFieldsForNextUser = true) {
+  const preserveCid = st.sess?.company?.company_id || document.getElementById("cCid")?.value || "";
+  await stopQr();
+  stopGps();
+  stopBlink();
+  try {
+    await apiCall({ action: "auth_logout", auth_token: localStorage.getItem("attpro_client_token") || "" });
+  } catch (_) {}
+  localStorage.removeItem(SESS_KEY);
+  localStorage.removeItem("attpro_client_token");
+  localStorage.removeItem(ATT_CACHE_KEY);
+  st.sess = null;
+  st.esslStage1 = null;
+
+  ["staffBar", "attCard", "notifCard", "scanCard", "staffCommsCard", "gpsCard", "blinkCard", "doneCard"].forEach((id) => {
+    document.getElementById(id)?.classList.add("hidden");
+  });
+  document.getElementById("authCard")?.classList.remove("hidden");
+  document.getElementById("esslFinger2Btn")?.classList.add("hidden");
+  const stepLbl = document.getElementById("esslStepStatus");
+  if (stepLbl) stepLbl.textContent = "Enter Company ID and tap Finger 1 to identify your bound passkey.";
+
+  if (resetFieldsForNextUser) {
+    if (preserveCid) document.getElementById("cCid").value = preserveCid;
+    document.getElementById("cSid").value = "";
+    document.getElementById("cPin").value = "";
+  }
 }
 
 setInterval(() => {
@@ -459,11 +488,7 @@ async function refreshSessionLive() {
     updateBioBadgeUI();
   } catch (e) {
     if (/session expired|invalid session/i.test(String(e.message || ""))) {
-      localStorage.removeItem("attpro_client_token");
-      localStorage.removeItem(SESS_KEY);
-      localStorage.removeItem(ATT_CACHE_KEY);
-      st.sess = null;
-      location.reload();
+      await logoutSession(true);
     }
   } finally {
     refreshing = false;
@@ -495,6 +520,7 @@ document.querySelectorAll("[data-df]").forEach((btn) => {
     document.querySelectorAll("[data-df]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     st.dfPunch = btn.getAttribute("data-df");
+    st.punch = st.dfPunch;
   });
 });
 
@@ -531,7 +557,7 @@ document.getElementById("esslFinger1Btn")?.addEventListener("click", async () =>
     f2Btn?.classList.remove("hidden");
     if (stepLbl) stepLbl.textContent = "Finger 1 verified! Now tap Step 2: Finger 2 (Confirm Punch).";
     m.className = "alert success";
-    m.textContent = `Finger 1 accepted. Complete Finger 2 to sign in & punch (${st.dfPunch}).`;
+    m.textContent = `Finger 1 accepted. Complete Finger 2 to sign in & select ${st.dfPunch}.`;
   } catch (e) {
     st.esslStage1 = null;
     f2Btn?.classList.add("hidden");
@@ -589,6 +615,7 @@ document.getElementById("esslFinger2Btn")?.addEventListener("click", async () =>
       shift_state: d.shift_state,
       notifications: d.notifications
     };
+    st.punch = st.dfPunch;
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
     st.esslStage1 = null;
     f2Btn?.classList.add("hidden");
@@ -621,14 +648,8 @@ document.getElementById("modeBioBtn")?.addEventListener("click", () => {
   document.getElementById("modeBlinkBtn").classList.remove("primary");
 });
 
-document.getElementById("cExitBtn").addEventListener("click", async () => {
-  await stopQr(); stopGps(); stopBlink();
-  try { await apiCall({action:"auth_logout", auth_token:localStorage.getItem("attpro_client_token") || ""}); } catch(_) {}
-  localStorage.removeItem(SESS_KEY);
-  localStorage.removeItem("attpro_client_token");
-  localStorage.removeItem(ATT_CACHE_KEY);
-  location.reload();
-});
+document.getElementById("cExitBtn").addEventListener("click", () => logoutSession(true));
+document.getElementById("doneLogoutBtn")?.addEventListener("click", () => logoutSession(true));
 
 document.querySelectorAll(".act-btn[data-p]").forEach((b) => {
   b.addEventListener("click", () => {
