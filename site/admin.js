@@ -64,7 +64,6 @@ function formatBase60FromEmpOrHours(empOrHours, fallbackSeconds = null) {
   return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
 }
 
-// Sidebar View Switcher
 document.querySelectorAll(".nav-item").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
@@ -269,9 +268,9 @@ function formatDashboardStatus(emp) {
     const tMatch = rawLbl.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
     return tMatch ? `Present (${tMatch[1].toUpperCase()})` : "Present";
   }
-  if (state === "COMPLETED") {
+  if (state === "COMPLETED" || emp.attendance_done) {
     const tMatch = rawLbl.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
-    return tMatch ? `Shift Over (${tMatch[1].toUpperCase()})` : "Shift Over";
+    return tMatch ? `Attendance Done (${tMatch[1].toUpperCase()})` : "Attendance Done";
   }
   return "Inactive";
 }

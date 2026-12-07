@@ -147,7 +147,6 @@ function isNight() {
   return hr >= APP_CONFIG.AUTO_NIGHT_FLASH_START_HR || hr < APP_CONFIG.AUTO_NIGHT_FLASH_END_HR;
 }
 
-// ---- Shared-Device Multi-User Per-User Biometric Helpers ----
 function strToBytes(str) {
   return new TextEncoder().encode(str);
 }
@@ -560,7 +559,6 @@ document.querySelectorAll("[data-df]").forEach((btn) => {
   });
 });
 
-// ---- eSSL Two-Finger Flow: Company ID -> Finger 1 -> Finger 2 ----
 document.getElementById("esslFinger1Btn")?.addEventListener("click", async () => {
   const cid = document.getElementById("cCid").value.trim().toUpperCase();
   const sid = document.getElementById("cSid").value.trim().toUpperCase();
@@ -887,7 +885,7 @@ function startGps() {
     (p) => {
       const { latitude, longitude, accuracy } = p.coords;
       const d = distM(latitude, longitude, st.cp.lat, st.cp.lng);
-      if (!best || accuracy < best.accuracy) best = { accuracy };
+      if (!best || accuracy < best.accuracy) best = { lat: latitude, lng: longitude, accuracy, dist: d };
       document.getElementById("dVal").textContent = `${d.toFixed(1)}m`;
       document.getElementById("aVal").textContent = `±${Math.round(accuracy)}m`;
       if (accuracy <= APP_CONFIG.MAX_GPS_ACCURACY_METERS) {
@@ -920,6 +918,14 @@ function startGps() {
 
   st.gpsTimer = setTimeout(() => {
     stopGps();
+    if (best && best.dist <= rad) {
+      st.gps = { lat: best.lat, lng: best.lng, accuracy: Math.round(best.accuracy) };
+      st.dist = Number(best.dist.toFixed(1));
+      document.getElementById("gpsCard").classList.add("hidden");
+      if (st.verifyMethod === "TWO_WAY_BIOMETRIC") finishBiometricPunch();
+      else startBlink();
+      return;
+    }
     gm.className = "alert warn";
     gm.textContent = best ? `Weak GPS (±${Math.round(best.accuracy)}m). Step into open sky & Retry.` : "GPS timeout. Enable Location & Retry.";
     document.getElementById("retryGpsBtn").classList.remove("hidden");
