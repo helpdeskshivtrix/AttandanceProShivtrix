@@ -31,24 +31,26 @@
       <div style="text-align:center; margin-bottom:12px;">
         <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:66px; height:66px; border-radius:15px; object-fit:cover;" />
         <h2 style="font-size:1.08rem; margin-top:8px;">Staff Sign-In</h2>
-        <p class="muted" style="font-size:0.8rem;">Sign in with PIN or use Direct Finger Attendance</p>
+        <p class="muted" style="font-size:0.8rem;">Sign in with PIN or use eSSL Two-Finger Attendance</p>
       </div>
       <label class="lbl" for="cCid">Company ID</label>
       <input type="text" id="cCid" placeholder="SHIVTRIX" />
-      <label class="lbl" for="cSid">Staff ID</label>
+      <label class="lbl" for="cSid">Staff ID (Required for PIN or bound finger check)</label>
       <input type="text" id="cSid" placeholder="EMP-101" autocomplete="username" />
       <label class="lbl" for="cPin">Employee PIN / Password</label>
       <input type="password" id="cPin" placeholder="Your employee PIN" autocomplete="current-password" />
       <button id="cLoginBtn" class="btn primary" type="button">Go Online</button>
 
       <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
-        <div class="small muted" style="margin-bottom:6px;"><strong>Direct Finger Attendance</strong> (Company ID + Fingerprint/Biometric)</div>
+        <div class="small muted" style="margin-bottom:6px;"><strong>eSSL Two-Finger Attendance</strong> (Company ID &rarr; Finger 1 &rarr; Finger 2)</div>
         <div class="action-pills" style="margin-bottom:8px;">
           <button id="dfCheckIn" class="act-btn active" data-df="CHECK_IN" type="button">IN</button>
           <button id="dfPatrol" class="act-btn" data-df="PATROL" type="button">PATROL</button>
           <button id="dfCheckOut" class="act-btn" data-df="CHECK_OUT" type="button">OUT</button>
         </div>
-        <button id="directFingerBtn" class="btn green" type="button">&#128400; Direct Finger Login &amp; Punch</button>
+        <button id="esslFinger1Btn" class="btn green" type="button">&#128400; Step 1: Finger 1 (Identify User)</button>
+        <button id="esslFinger2Btn" class="btn primary hidden" style="margin-top:6px;" type="button">&#128400; Step 2: Finger 2 (Confirm Punch)</button>
+        <div id="esslStepStatus" class="small muted" style="margin-top:6px;">Enter Company ID and tap Finger 1 to identify your bound passkey.</div>
       </div>
       <div id="cAuthMsg" class="alert error hidden"></div>
     </section>
@@ -59,7 +61,8 @@
           <strong id="pName" style="font-size:0.92rem;">Staff</strong>
           <div class="small muted" id="pMeta">IST: --:--:--</div>
         </div>
-        <div style="display:flex; align-items:center; gap:6px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button id="supervisorModeBtn" class="btn-sm" type="button">Supervisor Mode: OFF</button>
           <span id="qPill" class="pill blue">Q: 0</span>
           <button id="cExitBtn" class="btn-sm danger" type="button">Exit</button>
         </div>
@@ -70,9 +73,12 @@
           <strong id="shiftStateLbl" style="font-size:0.88rem; color:#1e2139;">--</strong>
         </div>
         <div>
-          <div class="small muted">Working Hours Today</div>
-          <strong id="workHrsLbl" style="font-size:0.88rem; color:#2563eb;">0.00 hrs</strong>
+          <div class="small muted">Working Time Today</div>
+          <strong id="workHrsLbl" style="font-size:0.88rem; color:#2563eb;">0h 00m 00s</strong>
         </div>
+      </div>
+      <div id="supervisorBanner" class="alert info hidden" style="margin-top:0; margin-bottom:8px;">
+        <strong>Supervisor Mode Active:</strong> Field supervision controls enabled for your active session.
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <span id="bioEnrollStatus" class="pill amber">Biometric Not Enrolled</span>
