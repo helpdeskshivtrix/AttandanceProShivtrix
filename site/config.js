@@ -6,7 +6,7 @@ export const APP_CONFIG = {
   APP_NAME: "Attandance Pro",
   COMPANY_BRAND: "Shivtrix Enterprises",
   SUPPORT_PHONE: "+91 84240 08055",
-  MASTER_API_URL: "https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev",
+  MASTER_API_URL: "https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev",
   AUTO_SYNC_INTERVAL_MS: 80000,
   REQUEST_TIMEOUT_MS: 15000,
   READ_TIMEOUT_MS: 10000,
