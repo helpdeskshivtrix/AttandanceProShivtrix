@@ -830,4 +830,214 @@ document.getElementById("cancelBlinkBtn").addEventListener("click", () => {
 async function finishBiometricPunch() {
   const ist = getIST(), ep = Date.now();
   try {
-    await promptBiometricAssertion(
+    await promptBiometricAssertion(st.sess.company.company_id, st.sess.staff.staff_id);
+    const rec = {
+      action: "client_punch",
+      record_id: "AP-" + ep + "-" + Math.random().toString(36).substring(2, 6).toUpperCase(),
+      company_id: st.sess.company.company_id,
+      staff_id: st.sess.staff.staff_id,
+      staff_name: st.sess.staff.full_name,
+      punch_type: st.punch,
+      checkpoint_id: st.cpId,
+      checkpoint_name: st.cp.name,
+      device_ist_time: ist,
+      device_epoch_ms: ep,
+      lat: st.gps.lat,
+      lng: st.gps.lng,
+      distance_m: st.dist,
+      gps_accuracy_m: st.gps.accuracy,
+      liveness_status: "BIOMETRIC_VERIFIED",
+      auth_mode: "TWO_WAY_BIOMETRIC",
+      biometric_verified: 1,
+      selfie_base64: ""
+    };
+    await qPut(rec);
+    await updQ();
+    document.getElementById("doneCard").classList.remove("hidden");
+    document.getElementById("doneSummary").innerHTML = `
+      <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill green">BIOMETRIC VERIFIED</span></div>
+      <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
+    `;
+    syncQueue();
+  } catch (err) {
+    alert(err?.message || "Biometric check failed. Falling back to QR/Blink screen.");
+    document.getElementById("scanCard").classList.remove("hidden");
+  }
+}
+
+async function finishPunch(ok) {
+  const vid = document.getElementById("sVid");
+  const can = document.getElementById("sCan");
+  const sz = 400;
+  can.width = sz; can.height = sz;
+  const ctx = can.getContext("2d");
+  const vw = vid.videoWidth || sz, vh = vid.videoHeight || sz, side = Math.min(vw, vh);
+  ctx.drawImage(vid, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, sz, sz);
+
+  const ist = getIST(), ep = Date.now();
+  ctx.fillStyle = "rgba(30,33,57,0.82)";
+  ctx.fillRect(0, sz - 36, sz, 36);
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 11px monospace";
+  ctx.fillText(`${st.sess.company.company_id} | ${st.sess.staff.staff_id} | ${st.cpId}`, 8, sz - 20);
+  ctx.fillText(`${st.punch} | ${ist} IST`, 8, sz - 6);
+
+  const b64 = can.toDataURL("image/jpeg", 0.65);
+  stopBlink();
+  document.getElementById("blinkCard").classList.add("hidden");
+
+  const rec = {
+    action: "client_punch",
+    record_id: "AP-" + ep + "-" + Math.random().toString(36).substring(2, 6).toUpperCase(),
+    company_id: st.sess.company.company_id,
+    staff_id: st.sess.staff.staff_id,
+    staff_name: st.sess.staff.full_name,
+    punch_type: st.punch,
+    checkpoint_id: st.cpId,
+    checkpoint_name: st.cp.name,
+    device_ist_time: ist,
+    device_epoch_ms: ep,
+    lat: st.gps.lat,
+    lng: st.gps.lng,
+    distance_m: st.dist,
+    gps_accuracy_m: st.gps.accuracy,
+    liveness_status: ok ? "BLINK_VERIFIED" : "LOW_LIGHT_FALLBACK",
+    auth_mode: "SIMPLE_BLINK",
+    biometric_verified: 0,
+    selfie_base64: b64
+  };
+
+  await qPut(rec);
+  await updQ();
+  document.getElementById("doneCard").classList.remove("hidden");
+  document.getElementById("doneSummary").innerHTML = `
+    <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill blue">SIMPLE BLINK</span></div>
+    <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
+  `;
+  syncQueue();
+}
+
+const SYNC_BATCH = 4;
+let batchSupported = true;
+
+function applyShiftFromServer(ss) {
+  if (!ss || !st.sess) return;
+  st.sess.shift_state = ss;
+  localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+  applyShiftStateUI(ss);
+}
+
+async function syncQueue() {
+  if (st.syncing) return;
+  const sm = document.getElementById("syncMsg");
+  const items = (await qAll()).sort((x, y) => String(x.record_id).localeCompare(String(y.record_id)));
+  if (!items.length) { if (sm) { sm.className = "alert success"; sm.textContent = "All records synced."; } return; }
+  if (!navigator.onLine) { if (sm) { sm.className = "alert warn"; sm.textContent = `Offline: ${items.length} queued.`; } return; }
+
+  st.syncing = true;
+  if (sm) { sm.className = "alert info"; sm.textContent = `Syncing ${items.length}...`; }
+  let done = 0, rejected = 0, lastReject = "";
+  try {
+    for (let i = 0; i < items.length; i += SYNC_BATCH) {
+      const chunk = items.slice(i, i + SYNC_BATCH);
+      let results = null;
+      if (batchSupported && chunk.length > 1) {
+        try {
+          const res = await apiCall({ action: "client_punch_batch", items: chunk });
+          results = res.results || [];
+          if (res.shift_state) applyShiftFromServer(res.shift_state);
+        } catch (err) {
+          if (/unknown action/i.test(String(err.message))) batchSupported = false;
+          else throw err;
+        }
+      }
+      if (!results) {
+        results = [];
+        for (const it of chunk) {
+          try {
+            const res = await apiCall(it);
+            if (res.shift_state) applyShiftFromServer(res.shift_state);
+            results.push({ record_id: it.record_id, status: "ok" });
+          } catch (err) {
+            if (err && err.isApiError) {
+              const m = String(err.message || "");
+              results.push({ record_id: it.record_id, status: "error", message: m, retryable: /busy|wait|try again|retry|temporar|upload failed/i.test(m) });
+            } else throw err;
+          }
+        }
+      }
+      let stop = false;
+      for (const r of results) {
+        if (r.status === "ok") { await qDel(r.record_id); done++; }
+        else if (r.retryable) { stop = true; }
+        else { await qDel(r.record_id); rejected++; lastReject = r.message || "Rejected by server."; }
+      }
+      if (stop) break;
+    }
+  } catch (err) {
+    if (sm) { sm.className = "alert warn"; sm.textContent = `Sync paused: ${err.message || "network problem"}. Will retry automatically.`; }
+  }
+  st.syncing = false;
+  const rem = await updQ();
+  if (rejected && sm) { sm.className = "alert error"; sm.textContent = `${rejected} punch(es) rejected by server: ${lastReject}`; }
+  if (rem === 0 && done > 0) {
+    if (sm && !rejected) { sm.className = "alert success"; sm.textContent = `Synced ${done} punch(es) live.`; }
+    refreshSessionLive();
+    loadAttendance(true);
+  }
+}
+
+document.getElementById("syncBtn").addEventListener("click", syncQueue);
+document.getElementById("nextBtn").addEventListener("click", () => {
+  document.getElementById("doneCard").classList.add("hidden");
+  document.getElementById("scanCard").classList.remove("hidden");
+  document.getElementById("qrMsg").classList.add("hidden");
+  refreshSessionLive();
+});
+
+updateNet();
+if (st.sess && localStorage.getItem("attpro_client_token")) enterApp(); else { st.sess = null; localStorage.removeItem(SESS_KEY); }
+
+const renderStaffChat = (msgs) => {
+  const cb = document.getElementById("staffChatBox");
+  if (!cb) return;
+  const mySid = String(st.sess?.staff?.staff_id || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
+  cb.innerHTML = msgs.map((m) => `<div class="chat-msg ${m.sender_id === mySid ? "mine" : ""}"><strong>${escHtml(m.sender_name)}:</strong> ${escHtml(m.text)} <span class="small muted">${escHtml(m.ist.split(",")[1] || m.ist)}</span></div>`).join("");
+  cb.scrollTop = cb.scrollHeight;
+};
+
+const staffComms = createQuickChatController({
+  getCompanyId: () => st.sess?.company?.company_id || "",
+  getSenderId: () => st.sess?.staff?.staff_id || "",
+  getSenderName: () => st.sess?.staff?.full_name || "Staff",
+  getPeerId: () => "ADMIN",
+  onStatus: (t) => { const el = document.getElementById("staffChatStatus"); if (el) el.textContent = t; },
+  onTextMessages: renderStaffChat
+});
+
+document.getElementById("staffClearChatBtn")?.addEventListener("click", async () => {
+  await staffComms.clearSessionChat();
+});
+document.getElementById("staffChatSendBtn")?.addEventListener("click", async () => {
+  const inp = document.getElementById("staffChatInput");
+  if (!inp || !inp.value.trim()) return;
+  await staffComms.sendTextMessage(inp.value);
+  inp.value = "";
+});
+
+const sync = createSyncManager();
+const chatVisible = () => { const el = document.getElementById("staffChatBox"); return !!(el && el.offsetParent !== null); };
+let lastChatPoll = 0;
+sync.add("queue", { priority: 1, everyMs: 15000, when: () => st.sess && navigator.onLine, run: async () => { if ((await qCount()) > 0) await syncQueue(); } });
+sync.add("session", { priority: 2, everyMs: APP_CONFIG.AUTO_SYNC_INTERVAL_MS, when: () => st.sess && navigator.onLine, run: refreshSessionLive });
+sync.add("attendance", { priority: 3, everyMs: 300000, when: () => st.sess && navigator.onLine, run: () => loadAttendance(true) });
+sync.add("chat", { priority: 9, everyMs: 20000, when: () => st.sess && navigator.onLine, run: async () => {
+  if (!chatVisible() && Date.now() - lastChatPoll < 80000) return;
+  lastChatPoll = Date.now();
+  await staffComms.pollOnce();
+} });
+sync.start();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && st.sess) loadAttendance(false);
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden && st.qrOn) { try { stopQr(); } catch (_) {} } });
