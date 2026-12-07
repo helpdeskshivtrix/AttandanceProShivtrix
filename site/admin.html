@@ -75,9 +75,8 @@
         </div>
       </div>
 
-      <!-- VIEW 1: ATTENDANCE DASHBOARD (MATCHING SCREENSHOT) -->
+      <!-- VIEW 1: ATTENDANCE DASHBOARD -->
       <section id="vDashboard" style="display:flex; flex-direction:column; gap:18px;">
-        <!-- 2x2 Pastel Cards with Circular Progress Rings -->
         <div class="kpi-grid-2x2">
           <div class="pastel-card peach">
             <div>
@@ -136,16 +135,22 @@
           </div>
         </div>
 
-        <!-- Employees Lists - All -->
         <div class="section-head">
           <h2>Employees Lists - All</h2>
-          <select id="statusFilter" style="width:165px; margin-bottom:0; padding:6px 10px;">
-            <option value="ALL">Filter: All</option>
-            <option value="INSIDE">Present (Checked In)</option>
-            <option value="OUTSIDE">Inactive (Not In)</option>
-            <option value="COMPLETED">Shift Over (Checked Out)</option>
-            <option value="ON_LEAVE">On Leave</option>
-          </select>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="authTypeFilter" style="width:185px; margin-bottom:0; padding:6px 10px;">
+              <option value="ALL">Auth: All Types</option>
+              <option value="BIOMETRIC_VERIFIED">Biometric Verified</option>
+              <option value="SIMPLE_BLINK">Simple Blink</option>
+            </select>
+            <select id="statusFilter" style="width:165px; margin-bottom:0; padding:6px 10px;">
+              <option value="ALL">Filter: All</option>
+              <option value="INSIDE">Present (Checked In)</option>
+              <option value="OUTSIDE">Inactive (Not In)</option>
+              <option value="COMPLETED">Shift Over (Checked Out)</option>
+              <option value="ON_LEAVE">On Leave</option>
+            </select>
+          </div>
         </div>
 
         <div id="empDashList" class="emp-list"></div>
@@ -190,14 +195,15 @@
             <button id="printQrBtn" class="btn-sm orange" type="button">Print A4 Sheet</button>
           </div>
         </div>
-        <div id="qrGrid" class="qr-grid"></div>          <div style="margin-top:18px;">
-            <h3>Admin &amp; Staff Login QR Codes</h3>
-            <div class="g2">
-              <div><label class="lbl" for="qrStaffTarget">Select Staff for Staff QR</label><input type="text" id="qrStaffTarget" placeholder="EMP-101" /></div>
-              <div style="display:flex; align-items:flex-end;"><button id="genAccessQrBtn" class="btn primary" style="margin-bottom:10px;" type="button">Generate Admin &amp; Staff QR</button></div>
-            </div>
-            <div id="accessQrGrid" class="qr-grid"></div>
+        <div id="qrGrid" class="qr-grid"></div>
+        <div style="margin-top:18px;">
+          <h3>Admin &amp; Staff Login QR Codes</h3>
+          <div class="g2">
+            <div><label class="lbl" for="qrStaffTarget">Select Staff for Staff QR</label><input type="text" id="qrStaffTarget" placeholder="EMP-101" /></div>
+            <div style="display:flex; align-items:flex-end;"><button id="genAccessQrBtn" class="btn primary" style="margin-bottom:10px;" type="button">Generate Admin &amp; Staff QR</button></div>
           </div>
+          <div id="accessQrGrid" class="qr-grid"></div>
+        </div>
       </section>
 
       <!-- VIEW 4: REPORTS & 7-DAY BACKUP -->
@@ -214,13 +220,13 @@
         <div id="backupList" class="emp-list"></div>
       </section>
 
-      <!-- VIEW 5: LIVE FOOTAGE (SELFIE & GPS EVIDENCE) -->
+      <!-- VIEW 5: LIVE FOOTAGE -->
       <section id="vFootage" class="card hidden">
         <h3>Live Selfie &amp; Patrol Footage</h3>
         <div id="footageGrid" class="footage-grid"></div>
       </section>
 
-      <!-- VIEW 6: IN-APP NOTIFICATIONS & CALL DISPATCH -->
+      <!-- VIEW 6: IN-APP NOTIFICATIONS & LIVE FEED -->
       <section id="vNotifications" class="card hidden">
         <h3>Send In-App Notification to Staff</h3>
         <div class="g3">
@@ -240,8 +246,7 @@
         <button id="sendAlertBtn" class="btn primary" type="button">Broadcast In-App Notification</button>
         <div id="alertSendMsg" class="alert info hidden"></div>
 
-        <h3 style="margin-top:18px;">Live Activity &amp; Alert Feed</h3>
-                <div class="card" style="margin-top:16px; background:var(--page-bg);">
+        <div class="card" style="margin-top:16px; background:var(--page-bg);">
           <h3>Quick Chat (Auto-Deletes After Session / 7 Days)</h3>
           <div class="g2">
             <div>
@@ -259,12 +264,13 @@
             <button id="adminChatSendBtn" class="btn-sm primary" type="button">Send</button>
           </div>
         </div>
+
         <h3 style="margin-top:18px;">Live Activity &amp; Alert Feed</h3>
         <div id="notifFeed" class="emp-list"></div>
       </section>
     </main>
 
-    <!-- RIGHT RAIL: CALENDAR + TOP WORKERS + LEAVE MANAGER (MATCHING SCREENSHOT) -->
+    <!-- RIGHT RAIL: CALENDAR + TOP WORKERS + LEAVE MANAGER -->
     <aside class="right-rail no-print">
       <div>
         <div class="cal-head">
