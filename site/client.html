@@ -31,7 +31,7 @@
       <div style="text-align:center; margin-bottom:12px;">
         <img src="./icons/icon-192.png" alt="Attandance Pro" style="width:66px; height:66px; border-radius:15px; object-fit:cover;" />
         <h2 style="font-size:1.08rem; margin-top:8px;">Staff Sign-In</h2>
-        <p class="muted" style="font-size:0.8rem;">Enter Company ID, Staff ID &amp; Employee PIN</p>
+        <p class="muted" style="font-size:0.8rem;">Sign in with PIN or use Direct Finger Attendance</p>
       </div>
       <label class="lbl" for="cCid">Company ID</label>
       <input type="text" id="cCid" placeholder="SHIVTRIX" />
@@ -40,6 +40,16 @@
       <label class="lbl" for="cPin">Employee PIN / Password</label>
       <input type="password" id="cPin" placeholder="Your employee PIN" autocomplete="current-password" />
       <button id="cLoginBtn" class="btn primary" type="button">Go Online</button>
+
+      <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+        <div class="small muted" style="margin-bottom:6px;"><strong>Direct Finger Attendance</strong> (Company ID + Fingerprint/Biometric)</div>
+        <div class="action-pills" style="margin-bottom:8px;">
+          <button id="dfCheckIn" class="act-btn active" data-df="CHECK_IN" type="button">IN</button>
+          <button id="dfPatrol" class="act-btn" data-df="PATROL" type="button">PATROL</button>
+          <button id="dfCheckOut" class="act-btn" data-df="CHECK_OUT" type="button">OUT</button>
+        </div>
+        <button id="directFingerBtn" class="btn green" type="button">&#128400; Direct Finger Login &amp; Punch</button>
+      </div>
       <div id="cAuthMsg" class="alert error hidden"></div>
     </section>
 
@@ -54,7 +64,7 @@
           <button id="cExitBtn" class="btn-sm danger" type="button">Exit</button>
         </div>
       </div>
-      <div class="g2" style="background:var(--page-bg); padding:10px; border-radius:10px;">
+      <div class="g2" style="background:var(--page-bg); padding:10px; border-radius:10px; margin-bottom:8px;">
         <div>
           <div class="small muted">Today's Shift Status</div>
           <strong id="shiftStateLbl" style="font-size:0.88rem; color:#1e2139;">--</strong>
@@ -64,6 +74,11 @@
           <strong id="workHrsLbl" style="font-size:0.88rem; color:#2563eb;">0.00 hrs</strong>
         </div>
       </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span id="bioEnrollStatus" class="pill amber">Biometric Not Enrolled</span>
+        <button id="enrollBioBtn" class="btn-sm primary" type="button">&#128400; Enroll Device Biometric</button>
+      </div>
+      <div id="bioEnrollMsg" class="small muted" style="margin-top:4px;"></div>
     </section>
 
     <section id="attCard" class="mob-card att-card hidden" aria-live="polite">
@@ -110,7 +125,7 @@
       <div id="clientNotifList" class="small muted">No new messages.</div>
     </section>
 
-        <section id="staffCommsCard" class="mob-card hidden">
+    <section id="staffCommsCard" class="mob-card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <strong style="font-size:0.84rem; color:#1e2139;">&#128172; Quick Chat with Admin</strong>
         <button id="staffClearChatBtn" class="btn-sm danger" type="button">End Session Chat</button>
@@ -130,6 +145,15 @@
         <button id="btnPatrol" class="act-btn" data-p="PATROL" type="button">&#128309; PATROL</button>
         <button id="btnCheckOut" class="act-btn" data-p="CHECK_OUT" type="button">&#128308; SHIFT OUT</button>
       </div>
+
+      <div style="background:var(--page-bg); padding:8px 10px; border-radius:10px; margin-bottom:10px;">
+        <div class="small muted" style="margin-bottom:6px;">Step 2 Verification Mode (After QR + GPS)</div>
+        <div class="g2" style="gap:6px;">
+          <button id="modeBlinkBtn" class="btn-sm primary" type="button">&#128065; Blink Liveness</button>
+          <button id="modeBioBtn" class="btn-sm" type="button">&#128400; Biometric Passkey</button>
+        </div>
+      </div>
+
       <div id="qrBox" class="qr-box"></div>
       <button id="startQrBtn" class="btn primary" type="button">Scan Gate QR</button>
       <div id="qrCamControls" class="g2 hidden" style="margin-top:4px;">
