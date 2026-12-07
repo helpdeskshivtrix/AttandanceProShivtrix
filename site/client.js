@@ -15,7 +15,7 @@ const st = {
   sess: JSON.parse(localStorage.getItem(SESS_KEY) || "null"),
   punch: "CHECK_IN",
   dfPunch: "CHECK_IN",
-  verifyMethod: "SIMPLE_BLINK", // "SIMPLE_BLINK" or "TWO_WAY_BIOMETRIC"
+  verifyMethod: "SIMPLE_BLINK",
   cpId: null,
   cp: null,
   gps: null,
@@ -167,7 +167,10 @@ async function enrollDeviceBiometric() {
   }
   if (msgEl) msgEl.textContent = "Requesting device fingerprint / face prompt...";
   try {
-    const opts = await apiCall({ action: "passkey_register_options" });
+    const opts = await apiCall({
+      action: "passkey_register_options",
+      rp_id: window.location.hostname
+    });
     const cred = await navigator.credentials.create({
       publicKey: {
         challenge: b64UrlToBytes(opts.challenge),
