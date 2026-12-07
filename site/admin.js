@@ -94,7 +94,6 @@ function showLivePulse(text) {
   if (el) el.textContent = text;
 }
 
-// Selective rendering: a section is rebuilt only when its data really changed.
 const renderSigs = {};
 function renderIf(key, data, fn) {
   let sig;
@@ -135,7 +134,6 @@ async function loadDash() {
     document.getElementById("sheetLinkBtn").href = d.tenant.buyer_sheet_url;
     document.getElementById("subDateLbl").textContent = `${d.tenant.company_name} • Date: ${d.selected_day} • IST: ${d.server_ist}`;
 
-    // 2x2 Pastel Cards & Circular Rings
     document.getElementById("kTotal").textContent = String(d.kpis.total_employees).padStart(2, "0");
     setRing("ringTotal", "pctTotal", d.kpis.total_employees > 0 ? 100 : 0);
 
@@ -216,8 +214,8 @@ function renderCalendar() {
   const dows = ["Mo","Tu","We","Th","Fr","Sa","Su"];
   let html = dows.map((d) => `<div class="cal-dow">${d}</div>`).join("");
 
-  const firstDay = new Date(sess.calYear, sess.calMonth, 1).getDay(); // 0=Sun..6=Sat
-  const offset = (firstDay + 6) % 7; // Monday=0
+  const firstDay = new Date(sess.calYear, sess.calMonth, 1).getDay();
+  const offset = (firstDay + 6) % 7;
   const daysInMonth = new Date(sess.calYear, sess.calMonth + 1, 0).getDate();
 
   for (let i = 0; i < offset; i++) html += `<div></div>`;
@@ -267,15 +265,30 @@ function formatDashboardStatus(emp) {
   return "Inactive";
 }
 
+function isBiometricVerifiedEmp(emp) {
+  return Number(emp.biometric_verified) === 1 || ["TWO_WAY_BIOMETRIC", "DIRECT_FINGER"].includes(String(emp.auth_mode || "").toUpperCase());
+}
+
+function renderAuthBadge(emp) {
+  if (isBiometricVerifiedEmp(emp)) {
+    return `<span class="pill green" style="margin-top:4px;">BIOMETRIC VERIFIED</span>`;
+  }
+  return `<span class="pill blue" style="margin-top:4px;">SIMPLE BLINK</span>`;
+}
+
 function renderEmployeesDash() {
   const box = document.getElementById("empDashList");
   const q = document.getElementById("globalSearch").value.trim().toLowerCase();
   const flt = document.getElementById("statusFilter").value;
+  const authFlt = document.getElementById("authTypeFilter")?.value || "ALL";
 
   const list = sess.employees.filter((e) => {
     if (flt !== "ALL" && e.shift_state !== flt) return false;
+    const isBio = isBiometricVerifiedEmp(e);
+    if (authFlt === "BIOMETRIC_VERIFIED" && !isBio) return false;
+    if (authFlt === "SIMPLE_BLINK" && isBio) return false;
     if (!q) return true;
-    return `${escHtml(e.staff_id)} ${escHtml(e.full_name)} ${escHtml(e.role)} ${e.status_label}`.toLowerCase().includes(q);
+    return `${escHtml(e.staff_id)} ${escHtml(e.full_name)} ${escHtml(e.role)} ${e.status_label} ${e.auth_mode || ""}`.toLowerCase().includes(q);
   });
 
   if (!list.length) {
@@ -290,6 +303,7 @@ function renderEmployeesDash() {
         <div>
           <div class="emp-name">${escHtml(e.full_name)} <span class="small muted">(${escHtml(e.staff_id)})</span></div>
           <div class="emp-role">${escHtml(e.role)}</div>
+          ${renderAuthBadge(e)}
         </div>
       </div>
       <div>
@@ -391,11 +405,11 @@ function renderManageEmployees() {
             <div class="emp-role">${escHtml(e.role)} &bull; ${escHtml(e.phone || "No phone")}</div>
           </div>
         </div>
-        <div><span class="pill green">${escHtml(e.status)}</span></div>
+        <div><span class="pill green">${escHtml(e.status)}</span> ${e.biometric_enrolled ? `<span class="pill blue">PASSKEY</span>` : ""}</div>
         <div></div>
         <div></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${e.phone ? `<a class="btn-sm green" href="tel:${escHtml(String(e.phone).replace(/[^0-9+]/g, ""))}">Call</a>` : ""}
+          ${e.phone ? `<a class="btn-sm green" href="tel:${escHtml(String(e.phone).replace(/[^0-9+]/g, "")) }">Call</a>` : ""}
           <button class="btn-sm orange" data-inv="${inv}">Copy App Link</button>
           <button class="btn-sm danger" data-deact="${escHtml(e.staff_id)}">Deactivate</button>
         </div>
@@ -476,7 +490,7 @@ function renderFootage() {
         <strong>${escHtml(l.staff_name || l.staff_id)}</strong>
         <span class="pill blue">${escHtml(l.punch_type)}</span>
       </div>
-      <div class="small muted">${escHtml(l.checkpoint_id)} (${escHtml(l.distance_m)}m)</div>
+      <div class="small muted">${escHtml(l.checkpoint_id)} (${escHtml(l.distance_m)}m) &bull; ${escHtml(l.auth_mode || "SIMPLE_BLINK")}</div>
       <div class="small muted" style="margin-bottom:8px;">${escHtml(l.server_sync_ist)}</div>
       <div style="display:flex; gap:6px;">
         <a class="btn-sm primary" href="${escHtml(l.selfie_url)}" target="_blank" rel="noopener">View Selfie &#8599;</a>
@@ -488,7 +502,7 @@ function renderFootage() {
 
 function alertBadgeClass(type) {
   const t = String(type || "").toUpperCase();
-  if (t === "CHECK_IN" || t === "APPROVED") return "green";
+  if (t === "CHECK_IN" || t === "APPROVED" || t === "BIOMETRIC_ENROLL") return "green";
   if (t === "CHECK_OUT" || t === "REJECTED") return "red";
   if (t === "LEAVE_REQ" || t === "PATROL") return "amber";
   return "blue";
@@ -520,12 +534,11 @@ function renderBackups() {
       <div><strong>${escHtml(b.csv_name)}</strong><div class="small muted">${escHtml(b.backup_ist)}</div></div>
       <div><span class="pill amber">${escHtml(b.deleted_count)} archived</span></div>
       <div>${escHtml(b.kept_count)} kept</div>
-      ${/^https:\/\/drive\.google\.com\//i.test(b.csv_url || "") ? `<a class="btn-sm green" href="${escHtml(b.csv_url)}" target="_blank" rel="noopener">Download CSV &#8599;</a>` : `<span class="small muted">Private backup file</span>`}
+      ${/^https:\/\//i.test(b.csv_url || "") ? `<a class="btn-sm green" href="${escHtml(b.csv_url)}" target="_blank" rel="noopener">Download CSV &#8599;</a>` : `<span class="small muted">Private backup file</span>`}
     </div>
   `).join("");
 }
 
-// Event Listeners
 async function login(cid, pin) {
   try {
     const auth = await apiCall({ action: "admin_login", company_id: cid, admin_pin: pin });
@@ -546,6 +559,7 @@ document.getElementById("logoutBtn").addEventListener("click", async () => { try
 document.getElementById("manualSyncBtn").addEventListener("click", loadDash);
 document.getElementById("globalSearch").addEventListener("input", renderEmployeesDash);
 document.getElementById("statusFilter").addEventListener("change", renderEmployeesDash);
+document.getElementById("authTypeFilter")?.addEventListener("change", renderEmployeesDash);
 document.getElementById("printQrBtn").addEventListener("click", () => window.print());
 
 document.getElementById("toggleLeaveFormBtn").addEventListener("click", () => {
@@ -658,16 +672,16 @@ function downloadCsv(filename, headers, rows) {
 document.getElementById("exportPayrollBtn").addEventListener("click", () => {
   downloadCsv(
     `${escHtml(sess.cid)}_${sess.selectedDay}_Hours.csv`,
-    ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Working_Hours", "Outside_Hours", "Patrols"],
-    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.working_hours, e.outside_hours, e.patrol_count])
+    ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Auth_Mode", "Biometric_Verified", "Working_Hours", "Outside_Hours", "Patrols"],
+    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.auth_mode || "SIMPLE_BLINK", isBiometricVerifiedEmp(e) ? 1 : 0, e.working_hours, e.outside_hours, e.patrol_count])
   );
 });
 
 document.getElementById("exportLogsBtn").addEventListener("click", () => {
   downloadCsv(
     `${escHtml(sess.cid)}_Full_Logs.csv`,
-    ["Server_IST", "Device_IST", "Record_ID", "Staff_ID", "Name", "Action", "Checkpoint", "Distance_M", "Liveness", "Audit", "Selfie_URL"],
-    sess.logs.map((r) => [r.server_sync_ist, r.device_ist_time, r.record_id, r.staff_id, r.staff_name, r.punch_type, r.checkpoint_id, r.distance_m, r.liveness_status, r.clock_audit_flag, r.selfie_url])
+    ["Server_IST", "Device_IST", "Record_ID", "Staff_ID", "Name", "Action", "Checkpoint", "Distance_M", "Liveness", "Auth_Mode", "Biometric_Verified", "Audit", "Selfie_URL"],
+    sess.logs.map((r) => [r.server_sync_ist, r.device_ist_time, r.record_id, r.staff_id, r.staff_name, r.punch_type, r.checkpoint_id, r.distance_m, r.liveness_status, r.auth_mode || "SIMPLE_BLINK", r.biometric_verified ? 1 : 0, r.clock_audit_flag, r.selfie_url])
   );
 });
 
@@ -687,7 +701,6 @@ window.addEventListener("popstate", () => {
   loadDash();
 });
 
-// One sync manager: wakes up on visibility/online/focus events and polls every 40s.
 const adminSync = createSyncManager();
 const adminAuthed = () => !!(sess.cid && sessionStorage.getItem("attpro_auth_token"));
 adminSync.add("dash", { priority: 2, everyMs: 40000, when: adminAuthed, run: loadDash });
@@ -773,7 +786,7 @@ let lastAdminChatPoll = 0;
 adminSync.add("chat", { priority: 9, everyMs: 20000, when: adminAuthed, run: async () => {
   const box = document.getElementById("adminChatBox");
   const open = !!(box && box.offsetParent !== null);
-  if (!open && Date.now() - lastAdminChatPoll < 80000) return; // chat panel closed: poll rarely
+  if (!open && Date.now() - lastAdminChatPoll < 80000) return;
   lastAdminChatPoll = Date.now();
   await adminComms.pollOnce();
 } });
