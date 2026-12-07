@@ -11,6 +11,7 @@ const DB_NAME = "AttProOfflineDB_v8";
 const STORE = "punches";
 const BIO_CRED_KEY = "attpro_bio_cred_v1";
 const SUP_MODE_KEY = "attpro_supervisor_mode_v1";
+const LOC_BYPASS_KEY = "attpro_loc_bypass_v1";
 
 const st = {
   sess: JSON.parse(localStorage.getItem(SESS_KEY) || "null"),
@@ -18,7 +19,9 @@ const st = {
   dfPunch: "CHECK_IN",
   verifyMethod: "SIMPLE_BLINK",
   supervisorMode: localStorage.getItem(SUP_MODE_KEY) === "1",
+  localLocationBypass: localStorage.getItem(LOC_BYPASS_KEY) === "1",
   esslStage1: null,
+  kioskTimer: null,
   cpId: null,
   cp: null,
   gps: null,
@@ -120,9 +123,40 @@ function formatBase60HMS(totalSeconds) {
   return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(remSec).padStart(2, "0")}s`;
 }
 
+function playPunchChime() {
+  try {
+    if (navigator.vibrate) navigator.vibrate(140);
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.09);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.26);
+  } catch (_) {}
+}
+
 function isAttendanceDoneState(shiftState) {
   if (!shiftState) return false;
   return Boolean(shiftState.attendance_done) || shiftState.state === "COMPLETED" || Number(shiftState.punch_count || 0) >= 2;
+}
+
+function isStaffSupervisor() {
+  if (!st.sess) return false;
+  return Number(st.sess.staff?.is_supervisor) === 1 || String(st.sess.staff?.role || "").toUpperCase().includes("SUPERVISOR");
+}
+
+function isLocationOptional() {
+  if (!st.sess) return st.localLocationBypass;
+  const adminDisabledLock = st.sess.company?.location_lock === false;
+  return adminDisabledLock || isStaffSupervisor() || st.localLocationBypass || st.supervisorMode;
 }
 
 function renderLoginAttendanceDone(staffName, staffId, shiftState) {
@@ -194,16 +228,35 @@ function updateBioBadgeUI() {
   }
 }
 
-function applySupervisorModeUI() {
+function applyLocationAndSupervisorUI() {
+  const sup = isStaffSupervisor();
+  const locOpt = isLocationOptional();
+
+  const supBadge = document.getElementById("supRoleBadge");
+  const supPanel = document.getElementById("supervisorPanel");
+  if (supBadge) supBadge.classList.toggle("hidden", !sup);
+  if (supPanel) supPanel.classList.toggle("hidden", !sup);
+
   const btn = document.getElementById("supervisorModeBtn");
   const banner = document.getElementById("supervisorBanner");
   if (btn) {
-    btn.textContent = st.supervisorMode ? "Supervisor Mode: ON" : "Supervisor Mode: OFF";
+    btn.textContent = st.supervisorMode ? "Table Kiosk: ON" : "Table Kiosk: OFF";
     btn.className = st.supervisorMode ? "btn-sm green" : "btn-sm";
   }
-  if (banner) {
-    banner.classList.toggle("hidden", !st.supervisorMode);
+  if (banner) banner.classList.toggle("hidden", !st.supervisorMode);
+
+  const locBtn = document.getElementById("locLockToggleBtn");
+  const quickBtn = document.getElementById("quickDirectPunchBtn");
+  const skipGpsBtn = document.getElementById("skipGpsBtn");
+  if (locBtn) {
+    const adminLockedOff = st.sess?.company?.location_lock === false;
+    locBtn.textContent = adminLockedOff
+      ? "Location Lock: OFF (Admin)"
+      : (locOpt ? "Location Lock: OFF (Optional)" : "Location Lock: ON");
+    locBtn.className = locOpt ? "btn-sm amber" : "btn-sm green";
   }
+  if (quickBtn) quickBtn.classList.toggle("hidden", !locOpt);
+  if (skipGpsBtn) skipGpsBtn.classList.toggle("hidden", !locOpt);
 }
 
 async function enrollDeviceBiometric() {
@@ -303,7 +356,54 @@ async function captureQuickAuditSelfie() {
   }
 }
 
+async function getQuickLiveGps(timeoutMs = 3500) {
+  if (!navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => { if (!settled) { settled = true; resolve(val); } };
+    const t = setTimeout(() => done(null), timeoutMs);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        clearTimeout(t);
+        done({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy || 20) });
+      },
+      () => { clearTimeout(t); done(null); },
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 10000 }
+    );
+  });
+}
+
+function clearKioskTimer() {
+  if (st.kioskTimer) {
+    clearInterval(st.kioskTimer);
+    st.kioskTimer = null;
+  }
+  const box = document.getElementById("kioskCountdownBox");
+  if (box) box.classList.add("hidden");
+}
+
+function startKioskAutoLogoutIfEnabled() {
+  clearKioskTimer();
+  if (!st.supervisorMode) return;
+  const box = document.getElementById("kioskCountdownBox");
+  let secs = 3;
+  if (box) {
+    box.classList.remove("hidden");
+    box.textContent = `Table Kiosk Auto-Reset: Returning to sign-in screen in ${secs}s...`;
+  }
+  st.kioskTimer = setInterval(() => {
+    secs--;
+    if (secs <= 0) {
+      clearKioskTimer();
+      logoutSession(true);
+    } else if (box) {
+      box.textContent = `Table Kiosk Auto-Reset: Returning to sign-in screen in ${secs}s...`;
+    }
+  }, 1000);
+}
+
 async function logoutSession(resetFieldsForNextUser = true) {
+  clearKioskTimer();
   const prevStaffName = st.sess?.staff?.full_name || "";
   const prevStaffId = st.sess?.staff?.staff_id || "";
   const prevShift = st.sess?.shift_state || null;
@@ -339,7 +439,7 @@ async function logoutSession(resetFieldsForNextUser = true) {
 
 setInterval(() => {
   if (st.sess) {
-    const modeTag = st.supervisorMode ? " • SUPERVISOR" : "";
+    const modeTag = isStaffSupervisor() ? " • SUPERVISOR" : (st.supervisorMode ? " • KIOSK" : "");
     document.getElementById("pMeta").textContent = `${st.sess.staff.staff_id}${modeTag} • ${getIST()}`;
   }
 }, 1000);
@@ -382,6 +482,7 @@ function applyShiftStateUI(shiftState) {
   const lockAlert = document.getElementById("shiftLockAlert");
   const startBtn = document.getElementById("startQrBtn");
   const photoBtn = document.getElementById("scanPhotoBtn");
+  const quickBtn = document.getElementById("quickDirectPunchBtn");
 
   btnIn.disabled = !allowed.includes("CHECK_IN");
   btnPat.disabled = !allowed.includes("PATROL");
@@ -392,6 +493,7 @@ function applyShiftStateUI(shiftState) {
   if (allowed.length === 0) {
     startBtn.disabled = true;
     photoBtn.disabled = true;
+    if (quickBtn) quickBtn.disabled = true;
     lockAlert.classList.remove("hidden");
     lockAlert.textContent = shiftState.state === "ON_LEAVE"
       ? "You are on Approved Leave today. Punching is locked."
@@ -399,6 +501,7 @@ function applyShiftStateUI(shiftState) {
   } else {
     startBtn.disabled = false;
     photoBtn.disabled = false;
+    if (quickBtn) quickBtn.disabled = false;
     lockAlert.classList.add("hidden");
     if (!allowed.includes(st.punch)) st.punch = allowed[0];
     if (st.punch === "CHECK_IN") btnIn.classList.add("active");
@@ -522,7 +625,7 @@ function enterApp() {
   document.getElementById("authCard").classList.add("hidden");
   ["staffBar", "attCard", "notifCard", "scanCard", "staffCommsCard"].forEach((id) => document.getElementById(id).classList.remove("hidden"));
 
-  applySupervisorModeUI();
+  applyLocationAndSupervisorUI();
   updateBioBadgeUI();
   applyShiftStateUI(st.sess.shift_state);
   renderNotifs(st.sess.notifications);
@@ -539,6 +642,8 @@ async function refreshSessionLive() {
   refreshing = true;
   try {
     const d = await apiCall({ action: "client_auth", auth_token: localStorage.getItem("attpro_client_token") || "" });
+    st.sess.company = d.company;
+    st.sess.staff = d.staff;
     st.sess.checkpoints = d.checkpoints;
     st.sess.shift_state = d.shift_state;
     st.sess.notifications = d.notifications;
@@ -546,6 +651,7 @@ async function refreshSessionLive() {
       saveBioCred(st.sess.company.company_id, st.sess.staff.staff_id, d.bound_credential_id);
     }
     localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
+    applyLocationAndSupervisorUI();
     applyShiftStateUI(d.shift_state);
     renderNotifs(d.notifications);
     updateBioBadgeUI();
@@ -587,7 +693,7 @@ document.querySelectorAll("[data-df]").forEach((btn) => {
   });
 });
 
-// ---- eSSL Two-Finger Flow: Company ID + Staff ID -> Finger 1 -> Finger 2 (Direct Punch) ----
+// ---- eSSL Two-Finger Flow: Company ID + Staff ID -> Finger 1 -> Finger 2 ----
 document.getElementById("esslFinger1Btn")?.addEventListener("click", async () => {
   const cid = document.getElementById("cCid").value.trim().toUpperCase();
   const sid = document.getElementById("cSid").value.trim().toUpperCase();
@@ -629,7 +735,7 @@ document.getElementById("esslFinger1Btn")?.addEventListener("click", async () =>
   }
 });
 
-async function finishDirectEsslPunch(credentialId) {
+async function finishDirectEsslPunch(credentialId, modeLabel = "ESSL_TWO_FINGER") {
   const ist = getIST(), ep = Date.now();
   const auditSelfie = await captureQuickAuditSelfie();
   const rec = {
@@ -639,29 +745,32 @@ async function finishDirectEsslPunch(credentialId) {
     staff_id: st.sess.staff.staff_id,
     staff_name: st.sess.staff.full_name,
     punch_type: st.punch,
-    checkpoint_id: st.cpId,
-    checkpoint_name: st.cp.name,
+    checkpoint_id: st.cpId || "DESK-STATION",
+    checkpoint_name: st.cp?.name || "Table / Station",
     device_ist_time: ist,
     device_epoch_ms: ep,
     lat: st.gps.lat,
     lng: st.gps.lng,
     distance_m: st.dist,
     gps_accuracy_m: st.gps.accuracy,
+    location_bypass: isLocationOptional(),
     liveness_status: auditSelfie ? "BIOMETRIC_AND_SELFIE_VERIFIED" : "BIOMETRIC_VERIFIED",
-    auth_mode: "ESSL_TWO_FINGER",
-    biometric_verified: 1,
-    credential_id: credentialId,
+    auth_mode: modeLabel,
+    biometric_verified: credentialId ? 1 : 0,
+    credential_id: credentialId || "",
     selfie_base64: auditSelfie
   };
   await qPut(rec);
   await updQ();
+  playPunchChime();
   document.getElementById("doneCard").classList.remove("hidden");
   document.getElementById("doneHeading").textContent = "Punch Logged";
   document.getElementById("doneSummary").innerHTML = `
-    <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} &bull; <span class="pill green">ESSL TWO-FINGER</span></div>
+    <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill green">${escHtml(modeLabel)}</span></div>
     <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
   `;
   await syncQueue();
+  startKioskAutoLogoutIfEnabled();
 }
 
 document.getElementById("esslFinger2Btn")?.addEventListener("click", async () => {
@@ -677,7 +786,7 @@ document.getElementById("esslFinger2Btn")?.addEventListener("click", async () =>
   }
 
   m.className = "alert info";
-  m.textContent = "Finger 2: Confirming second biometric scan & logging punch...";
+  m.textContent = "Finger 2: Confirming second biometric scan & checking GPS...";
   m.classList.remove("hidden");
 
   try {
@@ -722,19 +831,37 @@ document.getElementById("esslFinger2Btn")?.addEventListener("click", async () =>
 
     const allowed = d.shift_state?.allowed_actions || [];
     const cpIds = Object.keys(d.checkpoints || {});
-    if (allowed.includes(st.punch) && cpIds.length > 0) {
-      const cpId = cpIds[0];
-      const cp = d.checkpoints[cpId];
-      st.cpId = cpId;
-      st.cp = cp;
-      st.gps = { lat: cp.lat, lng: cp.lng, accuracy: 15 };
-      st.dist = 0;
+    if (allowed.includes(st.punch)) {
+      const liveGps = await getQuickLiveGps(3200);
+      let chosenCpId = cpIds[0] || "DESK-STATION";
+      let chosenCp = d.checkpoints[chosenCpId] || { name: "Table / Station", lat: 0, lng: 0, radius_m: 100 };
+
+      if (liveGps && cpIds.length > 0) {
+        let bestDist = Infinity;
+        for (const id of cpIds) {
+          const c = d.checkpoints[id];
+          const dm = distM(liveGps.lat, liveGps.lng, c.lat, c.lng);
+          if (dm < bestDist) {
+            bestDist = dm;
+            chosenCpId = id;
+            chosenCp = c;
+          }
+        }
+        st.cpId = chosenCpId;
+        st.cp = chosenCp;
+        st.gps = liveGps;
+        st.dist = Number(bestDist.toFixed(1));
+      } else {
+        st.cpId = chosenCpId;
+        st.cp = chosenCp;
+        st.gps = { lat: chosenCp.lat || 0, lng: chosenCp.lng || 0, accuracy: 20 };
+        st.dist = 0;
+      }
+
       document.getElementById("scanCard").classList.add("hidden");
-      await finishDirectEsslPunch(bio2.credential_id);
+      await finishDirectEsslPunch(bio2.credential_id, "ESSL_TWO_FINGER");
     } else if (stepLbl) {
-      stepLbl.textContent = cpIds.length === 0
-        ? "No checkpoint configured in Admin Settings yet."
-        : "Verified. Select an available action below.";
+      stepLbl.textContent = "Verified. Select an available action below.";
     }
   } catch (e) {
     m.className = "alert error";
@@ -742,10 +869,82 @@ document.getElementById("esslFinger2Btn")?.addEventListener("click", async () =>
   }
 });
 
+// ---- Table Kiosk Toggle & Location Lock Button ----
 document.getElementById("supervisorModeBtn")?.addEventListener("click", () => {
   st.supervisorMode = !st.supervisorMode;
   localStorage.setItem(SUP_MODE_KEY, st.supervisorMode ? "1" : "0");
-  applySupervisorModeUI();
+  applyLocationAndSupervisorUI();
+});
+
+document.getElementById("locLockToggleBtn")?.addEventListener("click", () => {
+  if (st.sess?.company?.location_lock === false) {
+    alert("Admin has already disabled Location Lock for the entire company.");
+    return;
+  }
+  if (!isStaffSupervisor()) {
+    alert("Only Admin or an assigned Supervisor can disable Location Lock. Ask your Admin to assign you as Supervisor.");
+    return;
+  }
+  st.localLocationBypass = !st.localLocationBypass;
+  localStorage.setItem(LOC_BYPASS_KEY, st.localLocationBypass ? "1" : "0");
+  applyLocationAndSupervisorUI();
+});
+
+document.getElementById("quickDirectPunchBtn")?.addEventListener("click", async () => {
+  if (!isLocationOptional()) return;
+  const cpIds = Object.keys(st.sess?.checkpoints || {});
+  const cpId = cpIds[0] || "DESK-STATION";
+  const cp = st.sess?.checkpoints?.[cpId] || { name: "Table / Station", lat: 0, lng: 0, radius_m: 100 };
+  const liveGps = await getQuickLiveGps(2500);
+  st.cpId = cpId;
+  st.cp = cp;
+  st.gps = liveGps || { lat: cp.lat || 0, lng: cp.lng || 0, accuracy: 25 };
+  st.dist = liveGps && cp.lat ? Number(distM(liveGps.lat, liveGps.lng, cp.lat, cp.lng).toFixed(1)) : 0;
+  document.getElementById("scanCard").classList.add("hidden");
+  if (st.verifyMethod === "TWO_WAY_BIOMETRIC") {
+    await finishBiometricPunch();
+  } else {
+    startBlink();
+  }
+});
+
+// ---- Supervisor Privilege: Team Member Override Punch ----
+document.getElementById("toggleSupOverrideBtn")?.addEventListener("click", () => {
+  document.getElementById("supOverrideBox")?.classList.toggle("hidden");
+});
+
+document.getElementById("submitSupOverrideBtn")?.addEventListener("click", async () => {
+  const targetSid = document.getElementById("ovTargetSid")?.value.trim().toUpperCase();
+  const punchType = document.getElementById("ovPunchType")?.value || "CHECK_IN";
+  const msgEl = document.getElementById("supOverrideMsg");
+  if (!targetSid) {
+    if (msgEl) { msgEl.className = "alert error"; msgEl.textContent = "Enter Team Member Staff ID first."; msgEl.classList.remove("hidden"); }
+    return;
+  }
+  if (msgEl) { msgEl.className = "alert info"; msgEl.textContent = "Capturing audit photo & logging team punch..."; msgEl.classList.remove("hidden"); }
+  try {
+    const selfie = await captureQuickAuditSelfie();
+    const cpIds = Object.keys(st.sess?.checkpoints || {});
+    const cpId = cpIds[0] || "DESK-STATION";
+    const cp = st.sess?.checkpoints?.[cpId] || { lat: 0, lng: 0 };
+    const res = await apiCall({
+      action: "supervisor_override_punch",
+      target_staff_id: targetSid,
+      punch_type: punchType,
+      checkpoint_id: cpId,
+      lat: cp.lat || 0,
+      lng: cp.lng || 0,
+      selfie_base64: selfie
+    });
+    playPunchChime();
+    if (msgEl) {
+      msgEl.className = "alert success";
+      msgEl.textContent = `Logged ${punchType} for ${res.target_staff_name} (${res.target_staff_id})!`;
+    }
+    document.getElementById("ovTargetSid").value = "";
+  } catch (e) {
+    if (msgEl) { msgEl.className = "alert error"; msgEl.textContent = e.message || "Override failed."; }
+  }
 });
 
 document.getElementById("enrollBioBtn")?.addEventListener("click", enrollDeviceBiometric);
@@ -826,6 +1025,15 @@ async function onQr(raw) {
   st.cpId = id;
   st.cp = cps[id];
   document.getElementById("scanCard").classList.add("hidden");
+
+  if (isLocationOptional()) {
+    const liveGps = await getQuickLiveGps(2500);
+    st.gps = liveGps || { lat: st.cp.lat, lng: st.cp.lng, accuracy: 20 };
+    st.dist = liveGps ? Number(distM(liveGps.lat, liveGps.lng, st.cp.lat, st.cp.lng).toFixed(1)) : 0;
+    if (st.verifyMethod === "TWO_WAY_BIOMETRIC") await finishBiometricPunch();
+    else startBlink();
+    return;
+  }
   startGps();
 }
 
@@ -943,11 +1151,18 @@ function stopGps() {
   if (st.gpsTimer !== null) { clearTimeout(st.gpsTimer); st.gpsTimer = null; }
 }
 
+function proceedAfterGpsLock() {
+  document.getElementById("gpsCard").classList.add("hidden");
+  if (st.verifyMethod === "TWO_WAY_BIOMETRIC") finishBiometricPunch();
+  else startBlink();
+}
+
 function startGps() {
   stopGps();
   const rad = st.cp.radius_m || st.sess.company.geofence_m || 40;
   document.getElementById("gpsCard").classList.remove("hidden");
   document.getElementById("retryGpsBtn").classList.add("hidden");
+  document.getElementById("skipGpsBtn")?.classList.toggle("hidden", !isLocationOptional());
   document.getElementById("radLbl").textContent = rad;
   document.getElementById("cpLbl").textContent = `${st.cpId} (${st.cp.name})`;
   document.getElementById("dVal").textContent = "--";
@@ -965,20 +1180,14 @@ function startGps() {
       document.getElementById("aVal").textContent = `±${Math.round(accuracy)}m`;
       if (accuracy <= APP_CONFIG.MAX_GPS_ACCURACY_METERS) {
         stopGps();
-        if (d > rad) {
+        if (d > rad && !isLocationOptional()) {
           gm.className = "alert error"; gm.textContent = `Out of zone: ${d.toFixed(1)}m away (limit ${rad}m).`;
           document.getElementById("retryGpsBtn").classList.remove("hidden");
           return;
         }
         st.gps = { lat: latitude, lng: longitude, accuracy: Math.round(accuracy) };
         st.dist = Number(d.toFixed(1));
-        document.getElementById("gpsCard").classList.add("hidden");
-        if (st.verifyMethod === "TWO_WAY_BIOMETRIC") {
-          finishBiometricPunch();
-        } else {
-          gm.className = "alert success"; gm.textContent = `Verified (${st.dist}m). Opening blink camera...`;
-          startBlink();
-        }
+        proceedAfterGpsLock();
       }
     },
     (e) => {
@@ -993,12 +1202,10 @@ function startGps() {
 
   st.gpsTimer = setTimeout(() => {
     stopGps();
-    if (best && best.dist <= rad) {
+    if (best && (best.dist <= rad || isLocationOptional())) {
       st.gps = { lat: best.lat, lng: best.lng, accuracy: Math.round(best.accuracy) };
       st.dist = Number(best.dist.toFixed(1));
-      document.getElementById("gpsCard").classList.add("hidden");
-      if (st.verifyMethod === "TWO_WAY_BIOMETRIC") finishBiometricPunch();
-      else startBlink();
+      proceedAfterGpsLock();
       return;
     }
     gm.className = "alert warn";
@@ -1006,6 +1213,14 @@ function startGps() {
     document.getElementById("retryGpsBtn").classList.remove("hidden");
   }, APP_CONFIG.GPS_WARMUP_TIMEOUT_MS);
 }
+
+document.getElementById("skipGpsBtn")?.addEventListener("click", () => {
+  if (!isLocationOptional()) return;
+  stopGps();
+  st.gps = { lat: st.cp.lat, lng: st.cp.lng, accuracy: 20 };
+  st.dist = 0;
+  proceedAfterGpsLock();
+});
 
 document.getElementById("retryGpsBtn").addEventListener("click", startGps);
 document.getElementById("backQrBtn").addEventListener("click", () => {
@@ -1118,6 +1333,7 @@ async function finishBiometricPunch() {
       lng: st.gps.lng,
       distance_m: st.dist,
       gps_accuracy_m: st.gps.accuracy,
+      location_bypass: isLocationOptional(),
       liveness_status: auditSelfie ? "BIOMETRIC_AND_SELFIE_VERIFIED" : "BIOMETRIC_VERIFIED",
       auth_mode: "TWO_WAY_BIOMETRIC",
       biometric_verified: 1,
@@ -1126,13 +1342,15 @@ async function finishBiometricPunch() {
     };
     await qPut(rec);
     await updQ();
+    playPunchChime();
     document.getElementById("doneCard").classList.remove("hidden");
     document.getElementById("doneHeading").textContent = "Punch Logged";
     document.getElementById("doneSummary").innerHTML = `
       <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill green">BIOMETRIC VERIFIED</span></div>
       <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
     `;
-    syncQueue();
+    await syncQueue();
+    startKioskAutoLogoutIfEnabled();
   } catch (err) {
     alert(err?.message || "Biometric check failed. Falling back to QR/Blink screen.");
     document.getElementById("scanCard").classList.remove("hidden");
@@ -1175,6 +1393,7 @@ async function finishPunch(ok) {
     lng: st.gps.lng,
     distance_m: st.dist,
     gps_accuracy_m: st.gps.accuracy,
+    location_bypass: isLocationOptional(),
     liveness_status: ok ? "BLINK_VERIFIED" : "LOW_LIGHT_FALLBACK",
     auth_mode: "SIMPLE_BLINK",
     biometric_verified: 0,
@@ -1183,13 +1402,15 @@ async function finishPunch(ok) {
 
   await qPut(rec);
   await updQ();
+  playPunchChime();
   document.getElementById("doneCard").classList.remove("hidden");
   document.getElementById("doneHeading").textContent = "Punch Logged";
   document.getElementById("doneSummary").innerHTML = `
     <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill blue">SIMPLE BLINK</span></div>
     <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
   `;
-  syncQueue();
+  await syncQueue();
+  startKioskAutoLogoutIfEnabled();
 }
 
 const SYNC_BATCH = 4;
@@ -1267,6 +1488,7 @@ async function syncQueue() {
 
 document.getElementById("syncBtn").addEventListener("click", syncQueue);
 document.getElementById("nextBtn").addEventListener("click", () => {
+  clearKioskTimer();
   document.getElementById("doneCard").classList.add("hidden");
   document.getElementById("scanCard").classList.remove("hidden");
   document.getElementById("qrMsg").classList.add("hidden");

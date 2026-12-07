@@ -64,7 +64,8 @@
         </div>
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <span id="attDonePill" class="pill green hidden">Attendance Done</span>
-          <button id="supervisorModeBtn" class="btn-sm" type="button">Supervisor Mode: OFF</button>
+          <span id="supRoleBadge" class="pill green hidden">SUPERVISOR</span>
+          <button id="supervisorModeBtn" class="btn-sm" type="button">Table Kiosk: OFF</button>
           <span id="qPill" class="pill blue">Q: 0</span>
           <button id="cExitBtn" class="btn-sm danger" type="button">Exit</button>
         </div>
@@ -79,8 +80,33 @@
           <strong id="workHrsLbl" style="font-size:0.88rem; color:#2563eb;">0h 00m 00s</strong>
         </div>
       </div>
+
+      <!-- Supervisor Privileges Panel (Visible only to Admin-assigned Supervisors) -->
+      <div id="supervisorPanel" class="hidden" style="background:#f0fdf4; border:1px solid #bbf7d0; padding:10px; border-radius:10px; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
+          <strong style="font-size:0.82rem; color:#166534;">&#128737; Supervisor Privileges Active</strong>
+          <span class="pill green">Location Optional</span>
+        </div>
+        <div class="small" style="color:#166534; margin-bottom:8px;">
+          You can punch without GPS lock, run Table Kiosk auto-logout, or log a photo-verified punch for a team member below.
+        </div>
+        <button id="toggleSupOverrideBtn" class="btn-sm green" type="button">+ Team Member Override Punch</button>
+        <div id="supOverrideBox" class="hidden" style="margin-top:8px; padding-top:8px; border-top:1px solid #bbf7d0;">
+          <label class="lbl" for="ovTargetSid">Team Member Staff ID</label>
+          <input type="text" id="ovTargetSid" placeholder="EMP-102" />
+          <label class="lbl" for="ovPunchType">Action</label>
+          <select id="ovPunchType">
+            <option value="CHECK_IN">SHIFT IN</option>
+            <option value="PATROL">PATROL</option>
+            <option value="CHECK_OUT">SHIFT OUT</option>
+          </select>
+          <button id="submitSupOverrideBtn" class="btn green" type="button">Capture Photo &amp; Log Team Punch</button>
+          <div id="supOverrideMsg" class="alert info hidden"></div>
+        </div>
+      </div>
+
       <div id="supervisorBanner" class="alert info hidden" style="margin-top:0; margin-bottom:8px;">
-        <strong>Supervisor Mode Active:</strong> Table station controls enabled—tap <strong>Exit</strong> after each staff punch so the next user can sign in cleanly.
+        <strong>Table Kiosk Auto-Reset ON:</strong> Screen will automatically log out 3 seconds after each punch so the next worker can sign in immediately.
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <span id="bioEnrollStatus" class="pill amber">Biometric Not Enrolled</span>
@@ -155,7 +181,10 @@
       </div>
 
       <div style="background:var(--page-bg); padding:8px 10px; border-radius:10px; margin-bottom:10px;">
-        <div class="small muted" style="margin-bottom:6px;">Step 2 Verification Mode (After QR + GPS)</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span class="small muted">Step 2 Verification Mode</span>
+          <button id="locLockToggleBtn" class="btn-sm green" type="button">Location Lock: ON</button>
+        </div>
         <div class="g2" style="gap:6px;">
           <button id="modeBlinkBtn" class="btn-sm primary" type="button">&#128065; Blink Liveness</button>
           <button id="modeBioBtn" class="btn-sm" type="button">&#128400; Biometric Passkey</button>
@@ -164,6 +193,7 @@
 
       <div id="qrBox" class="qr-box"></div>
       <button id="startQrBtn" class="btn primary" type="button">Scan Gate QR</button>
+      <button id="quickDirectPunchBtn" class="btn green hidden" type="button">&#9889; Instant Punch (Location Optional)</button>
       <div id="qrCamControls" class="g2 hidden" style="margin-top:4px;">
         <button id="switchCamBtn" class="btn ghost" type="button">Switch Lens</button>
         <button id="stopQrBtn" class="btn ghost" type="button">Stop Camera</button>
@@ -181,6 +211,7 @@
         <div style="background:var(--page-bg); padding:10px; border-radius:10px; text-align:center;"><div class="small muted">Accuracy</div><strong id="aVal" style="font-size:1.2rem;">--</strong></div>
       </div>
       <div id="gpsMsg" class="alert info">Acquiring GPS...</div>
+      <button id="skipGpsBtn" class="btn green hidden" type="button">Skip GPS Lock (Location Optional)</button>
       <button id="retryGpsBtn" class="btn ghost hidden" type="button">Retry GPS</button>
       <button id="backQrBtn" class="btn ghost" type="button">Back</button>
     </section>
@@ -200,6 +231,7 @@
     <section id="doneCard" class="mob-card hidden">
       <h2 id="doneHeading" style="font-size:1rem; margin-bottom:6px;">Punch Logged</h2>
       <div id="doneSummary" class="alert info"></div>
+      <div id="kioskCountdownBox" class="alert warn hidden"></div>
       <div id="syncMsg" class="alert info">Syncing...</div>
       <button id="syncBtn" class="btn green" type="button">Manual Sync (40s Auto)</button>
       <button id="nextBtn" class="btn primary" type="button">Done</button>

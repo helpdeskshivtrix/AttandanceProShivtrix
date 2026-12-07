@@ -11,6 +11,8 @@ const sess = {
   cid: qp.get("company") || sessionStorage.getItem("attpro_cid") || "",
   pin: "",
   cname: "",
+  locationLock: true,
+  supervisors: [],
   selectedDay: initDateParam,
   calYear: initY,
   calMonth: initM - 1,
@@ -112,6 +114,38 @@ function showLivePulse(text) {
   if (el) el.textContent = text;
 }
 
+function ensureAdminLocationLockControl() {
+  const settingsView = document.getElementById("vSettings");
+  if (!settingsView) return;
+  let bar = document.getElementById("adminLocLockCard");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "adminLocLockCard";
+    bar.className = "card";
+    bar.style.marginBottom = "14px";
+    bar.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div>
+          <strong style="font-size:0.92rem;">GPS Location Lock &amp; Supervisor Policy</strong>
+          <div class="small muted">Disable GPS lock company-wide or assign multiple Supervisors (Supervisors always have Location Optional + Team Override).</div>
+        </div>
+        <button id="adminToggleLocLockBtn" type="button" class="btn-sm green">Location Lock: ON</button>
+      </div>
+    `;
+    settingsView.prepend(bar);
+    bar.querySelector("#adminToggleLocLockBtn")?.addEventListener("click", async () => {
+      const nextState = !sess.locationLock;
+      await apiCall({ action: "admin_set_location_lock", company_id: sess.cid, location_lock: nextState });
+      await loadDash();
+    });
+  }
+  const btn = bar.querySelector("#adminToggleLocLockBtn");
+  if (btn) {
+    btn.textContent = sess.locationLock ? "Location Lock: ON (Click to Disable)" : "Location Lock: OFF (Click to Enable)";
+    btn.className = sess.locationLock ? "btn-sm green" : "btn-sm danger";
+  }
+}
+
 const renderSigs = {};
 function renderIf(key, data, fn) {
   let sig;
@@ -131,6 +165,8 @@ async function loadDash() {
     const d = await apiCall(payload);
 
     sess.cname = d.tenant.company_name;
+    sess.locationLock = d.tenant.location_lock !== false;
+    sess.supervisors = d.tenant.supervisors || [];
     sess.selectedDay = d.selected_day;
     if (/^\d{4}-\d{2}-\d{2}$/.test(sess.selectedDay)) {
       const [yy, mm] = sess.selectedDay.split("-").map(Number);
@@ -138,6 +174,7 @@ async function loadDash() {
       sess.calMonth = mm - 1;
     }
     syncUrlState();
+    ensureAdminLocationLockControl();
     showLivePulse(`LIVE • ${d.server_ist}`);
     sess.employees = d.employees || [];
     sess.topWorkers = d.top_workers || [];
@@ -168,7 +205,7 @@ async function loadDash() {
     renderIf("employees", [dayKey, sess.employees], renderEmployeesDash);
     renderIf("top", [dayKey, sess.topWorkers], renderTopWorkers);
     renderIf("leaves", sess.leaves, renderLeaveManager);
-    renderIf("manage", sess.employees, renderManageEmployees);
+    renderIf("manage", [sess.employees, sess.supervisors], renderManageEmployees);
     renderIf("checkpoints", sess.cps, renderCheckpoints);
     renderIf("footage", [dayKey, sess.logs], renderFootage);
     renderIf("alerts", [dayKey, sess.alerts], renderNotifications);
@@ -280,10 +317,11 @@ function isBiometricVerifiedEmp(emp) {
 }
 
 function renderAuthBadge(emp) {
+  const supTag = Number(emp.is_supervisor) === 1 ? ` <span class="pill amber" style="margin-top:4px;">SUPERVISOR</span>` : "";
   if (isBiometricVerifiedEmp(emp)) {
-    return `<span class="pill green" style="margin-top:4px;">BIOMETRIC VERIFIED</span>`;
+    return `<span class="pill green" style="margin-top:4px;">BIOMETRIC VERIFIED</span>${supTag}`;
   }
-  return `<span class="pill blue" style="margin-top:4px;">SIMPLE BLINK</span>`;
+  return `<span class="pill blue" style="margin-top:4px;">SIMPLE BLINK</span>${supTag}`;
 }
 
 function renderEmployeesDash() {
@@ -406,6 +444,7 @@ function renderManageEmployees() {
   const base = baseUrl();
   box.innerHTML = sess.employees.map((e) => {
     const inv = `${base}/client.html?company=${encodeURIComponent(sess.cid)}&staff=${encodeURIComponent(e.staff_id)}`;
+    const isSup = Number(e.is_supervisor) === 1 || sess.supervisors.includes(String(e.staff_id).toUpperCase());
     return `
       <div class="emp-row">
         <div class="emp-profile">
@@ -415,10 +454,15 @@ function renderManageEmployees() {
             <div class="emp-role">${escHtml(e.role)} &bull; ${escHtml(e.phone || "No phone")}</div>
           </div>
         </div>
-        <div><span class="pill green">${escHtml(e.status)}</span> ${e.biometric_enrolled ? `<span class="pill blue">PASSKEY</span>` : ""}</div>
+        <div>
+          <span class="pill green">${escHtml(e.status)}</span>
+          ${e.biometric_enrolled ? `<span class="pill blue">PASSKEY</span>` : ""}
+          ${isSup ? `<span class="pill amber">SUPERVISOR</span>` : ""}
+        </div>
         <div></div>
         <div></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn-sm ${isSup ? "amber" : "primary"}" data-sup-sid="${escHtml(e.staff_id)}" data-sup-next="${isSup ? "0" : "1"}">${isSup ? "Remove Supervisor" : "Make Supervisor"}</button>
           ${e.phone ? `<a class="btn-sm green" href="tel:${escHtml(String(e.phone).replace(/[^0-9+]/g, "")) }">Call</a>` : ""}
           <button class="btn-sm orange" data-inv="${inv}">Copy App Link</button>
           <button class="btn-sm danger" data-deact="${escHtml(e.staff_id)}">Deactivate</button>
@@ -426,6 +470,15 @@ function renderManageEmployees() {
       </div>
     `;
   }).join("");
+
+  box.querySelectorAll("[data-sup-sid]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const sid = b.getAttribute("data-sup-sid");
+      const nextSup = b.getAttribute("data-sup-next") === "1";
+      await apiCall({ action: "admin_toggle_supervisor", company_id: sess.cid, staff_id: sid, is_supervisor: nextSup });
+      loadDash();
+    });
+  });
 
   box.querySelectorAll("[data-inv]").forEach((b) => {
     b.addEventListener("click", async () => {
@@ -512,9 +565,9 @@ function renderFootage() {
 
 function alertBadgeClass(type) {
   const t = String(type || "").toUpperCase();
-  if (t === "CHECK_IN" || t === "APPROVED" || t === "BIOMETRIC_ENROLL") return "green";
+  if (t === "CHECK_IN" || t === "APPROVED" || t === "BIOMETRIC_ENROLL" || t === "SUPERVISOR") return "green";
   if (t === "CHECK_OUT" || t === "REJECTED") return "red";
-  if (t === "LEAVE_REQ" || t === "PATROL") return "amber";
+  if (t === "LEAVE_REQ" || t === "PATROL" || t === "SETTINGS") return "amber";
   return "blue";
 }
 
@@ -682,8 +735,8 @@ function downloadCsv(filename, headers, rows) {
 document.getElementById("exportPayrollBtn").addEventListener("click", () => {
   downloadCsv(
     `${escHtml(sess.cid)}_${sess.selectedDay}_Hours.csv`,
-    ["Staff_ID", "Full_Name", "Role", "Shift_State", "Status", "Auth_Mode", "Biometric_Verified", "Working_Time", "Outside_Time", "Patrols"],
-    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, e.shift_state, e.status_label, e.auth_mode || "SIMPLE_BLINK", isBiometricVerifiedEmp(e) ? 1 : 0, formatBase60FromEmpOrHours(e), formatBase60FromEmpOrHours(e.outside_hours), e.patrol_count])
+    ["Staff_ID", "Full_Name", "Role", "Supervisor", "Shift_State", "Status", "Auth_Mode", "Biometric_Verified", "Working_Time", "Outside_Time", "Patrols"],
+    sess.employees.map((e) => [e.staff_id, e.full_name, e.role, Number(e.is_supervisor) === 1 ? "YES" : "NO", e.shift_state, e.status_label, e.auth_mode || "SIMPLE_BLINK", isBiometricVerifiedEmp(e) ? 1 : 0, formatBase60FromEmpOrHours(e), formatBase60FromEmpOrHours(e.outside_hours), e.patrol_count])
   );
 });
 
