@@ -1,13 +1,13 @@
 /**
- * Attandance Pro - Shivtrix Enterprises (v11.0 Cloudflare Edge Edition)
+ * Attandance Pro - Shivtrix Enterprises (v11.2 Cloudflare Edge Edition)
  * Sync cadence: once every 40 seconds automatically + 1-tap Manual Sync button.
  */
 export const APP_CONFIG = {
   APP_NAME: "Attandance Pro",
   COMPANY_BRAND: "Shivtrix Enterprises",
   SUPPORT_PHONE: "+91 84240 08055",
-  MASTER_API_URL: "https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev/", // Optional: hardcode your https://attandance-pro-api.<subdomain>.workers.dev URL here
-  AUTO_SYNC_INTERVAL_MS: 60000,
+  MASTER_API_URL: "https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev",
+  AUTO_SYNC_INTERVAL_MS: 80000,
   REQUEST_TIMEOUT_MS: 15000,
   READ_TIMEOUT_MS: 10000,
   PUNCH_TIMEOUT_MS: 20000,
@@ -25,29 +25,28 @@ const API_KEY = "attpro_master_api_url";
 
 export function getMasterApiUrl() {
   const saved = localStorage.getItem(API_KEY);
-  if (isTrustedApiUrl(saved)) return saved;
-  return isTrustedApiUrl(APP_CONFIG.MASTER_API_URL) ? APP_CONFIG.MASTER_API_URL : "";
+  if (isTrustedApiUrl(saved)) return saved.replace(/\/+$/, "");
+  return isTrustedApiUrl(APP_CONFIG.MASTER_API_URL) ? APP_CONFIG.MASTER_API_URL.replace(/\/+$/, "") : "";
 }
 
 function isTrustedApiUrl(value) {
   try {
     const u = new URL(String(value || "").trim());
     if (u.protocol !== "https:") return false;
-    // Allow Cloudflare Workers (*.workers.dev), custom HTTPS domains, or legacy Apps Script
     return Boolean(u.hostname && u.hostname.includes("."));
   } catch (_) { return false; }
 }
 
 export function setMasterApiUrl(url) {
   const clean = String(url || "").trim().replace(/\/+$/, "");
-  if (!isTrustedApiUrl(clean)) throw new Error("Enter a valid HTTPS Cloudflare Worker URL (e.g. https://attandance-pro-api.helpdesk-shivtrix-co-in.workers.dev).");
+  if (!isTrustedApiUrl(clean)) throw new Error("Enter a valid HTTPS Cloudflare Worker URL (e.g. https://attandanceproshivtrix.helpdesk-shivtrix-co-in.workers.dev).");
   localStorage.setItem(API_KEY, clean);
 }
 
 const READ_ACTIONS = ["client_auth", "client_get_attendance", "chat_poll", "admin_get_dashboard", "super_list_tenants"];
 const IDEMPOTENT_ACTIONS = ["client_punch", "client_punch_batch"];
 const LONG_ACTIONS = ["admin_backup_and_prune"];
-const LOGIN_ACTIONS = ["super_login", "admin_login"];
+const LOGIN_ACTIONS = ["super_login", "admin_login", "passkey_login"];
 
 function timeoutFor(action) {
   if (READ_ACTIONS.indexOf(action) >= 0) return APP_CONFIG.READ_TIMEOUT_MS;
@@ -122,7 +121,7 @@ export async function apiCall(payload) {
   const body = { ...payload };
   const action = String(body.action || "");
   if (!body.auth_token && LOGIN_ACTIONS.indexOf(action) === -1 && action !== "client_auth") {
-    const staffScoped = ["client_punch", "client_punch_batch", "client_request_leave", "client_get_attendance"].indexOf(action) >= 0 ||
+    const staffScoped = ["client_punch", "client_punch_batch", "client_request_leave", "client_get_attendance", "passkey_register_options", "passkey_register_verify"].indexOf(action) >= 0 ||
       (action.startsWith("chat_") && !sessionStorage.getItem("attpro_auth_token"));
     body.auth_token = staffScoped
       ? (localStorage.getItem("attpro_client_token") || "")
