@@ -120,6 +120,28 @@ function formatBase60HMS(totalSeconds) {
   return `${hrs}h ${String(mins).padStart(2, "0")}m ${String(remSec).padStart(2, "0")}s`;
 }
 
+function isAttendanceDoneState(shiftState) {
+  if (!shiftState) return false;
+  return Boolean(shiftState.attendance_done) || shiftState.state === "COMPLETED" || Number(shiftState.punch_count || 0) >= 2;
+}
+
+function renderLoginAttendanceDone(staffName, staffId, shiftState) {
+  const box = document.getElementById("loginAttDoneBox");
+  if (!box) return;
+  if (!isAttendanceDoneState(shiftState)) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    return;
+  }
+  const sec = Number.isFinite(Number(shiftState.working_seconds))
+    ? Number(shiftState.working_seconds)
+    : Math.round((Number(shiftState.working_hours || 0)) * 3600);
+  const punches = Number(shiftState.punch_count || 2);
+  box.className = "alert success";
+  box.innerHTML = `<strong>Attendance Done</strong> — ${escHtml(staffName || staffId)} (${escHtml(staffId)}) has ${punches} punch(es) today • Total: <strong>${formatBase60HMS(sec)}</strong>`;
+  box.classList.remove("hidden");
+}
+
 function isNight() {
   const hr = parseInt(new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }).formatToParts(new Date()).find((p) => p.type === "hour")?.value || "12", 10);
   return hr >= APP_CONFIG.AUTO_NIGHT_FLASH_START_HR || hr < APP_CONFIG.AUTO_NIGHT_FLASH_END_HR;
@@ -255,6 +277,9 @@ async function promptPerUserBiometricAssertion(cid, sid, expectedCredId = "", ch
 }
 
 async function logoutSession(resetFieldsForNextUser = true) {
+  const prevStaffName = st.sess?.staff?.full_name || "";
+  const prevStaffId = st.sess?.staff?.staff_id || "";
+  const prevShift = st.sess?.shift_state || null;
   const preserveCid = st.sess?.company?.company_id || document.getElementById("cCid")?.value || "";
   await stopQr();
   stopGps();
@@ -275,6 +300,8 @@ async function logoutSession(resetFieldsForNextUser = true) {
   document.getElementById("esslFinger2Btn")?.classList.add("hidden");
   const stepLbl = document.getElementById("esslStepStatus");
   if (stepLbl) stepLbl.textContent = "Enter Company ID and tap Finger 1 to identify your bound passkey.";
+
+  renderLoginAttendanceDone(prevStaffName, prevStaffId, prevShift);
 
   if (resetFieldsForNextUser) {
     if (preserveCid) document.getElementById("cCid").value = preserveCid;
@@ -306,13 +333,22 @@ async function updQ() {
 
 function applyShiftStateUI(shiftState) {
   if (!shiftState) return;
-  document.getElementById("shiftStateLbl").textContent = shiftState.status_label || shiftState.state;
+  const done = isAttendanceDoneState(shiftState);
+  const donePill = document.getElementById("attDonePill");
+  if (donePill) donePill.classList.toggle("hidden", !done);
+
+  document.getElementById("shiftStateLbl").textContent = done
+    ? "Attendance Done"
+    : (shiftState.status_label || shiftState.state);
+
   const sec = Number.isFinite(Number(shiftState.working_seconds))
     ? Number(shiftState.working_seconds)
     : Math.round((Number(shiftState.working_hours || 0)) * 3600);
   document.getElementById("workHrsLbl").textContent = formatBase60HMS(sec);
 
-  const allowed = shiftState.allowed_actions || [];
+  renderLoginAttendanceDone(st.sess?.staff?.full_name, st.sess?.staff?.staff_id, shiftState);
+
+  const allowed = done ? [] : (shiftState.allowed_actions || []);
   const btnIn = document.getElementById("btnCheckIn");
   const btnPat = document.getElementById("btnPatrol");
   const btnOut = document.getElementById("btnCheckOut");
@@ -332,7 +368,7 @@ function applyShiftStateUI(shiftState) {
     lockAlert.classList.remove("hidden");
     lockAlert.textContent = shiftState.state === "ON_LEAVE"
       ? "You are on Approved Leave today. Punching is locked."
-      : `Shift completed for today (${shiftState.status_label}).`;
+      : `Attendance Done for today (${shiftState.status_label || "Shift completed"}).`;
   } else {
     startBtn.disabled = false;
     photoBtn.disabled = false;
@@ -1002,6 +1038,7 @@ async function finishBiometricPunch() {
     await qPut(rec);
     await updQ();
     document.getElementById("doneCard").classList.remove("hidden");
+    document.getElementById("doneHeading").textContent = "Punch Logged";
     document.getElementById("doneSummary").innerHTML = `
       <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill green">BIOMETRIC VERIFIED</span></div>
       <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
@@ -1058,6 +1095,7 @@ async function finishPunch(ok) {
   await qPut(rec);
   await updQ();
   document.getElementById("doneCard").classList.remove("hidden");
+  document.getElementById("doneHeading").textContent = "Punch Logged";
   document.getElementById("doneSummary").innerHTML = `
     <div><strong>${escHtml(rec.punch_type)}</strong> @ ${escHtml(rec.checkpoint_id)} (${escHtml(rec.distance_m)}m) &bull; <span class="pill blue">SIMPLE BLINK</span></div>
     <div class="small">${escHtml(rec.record_id)} &bull; ${escHtml(rec.device_ist_time)}</div>
@@ -1073,6 +1111,9 @@ function applyShiftFromServer(ss) {
   st.sess.shift_state = ss;
   localStorage.setItem(SESS_KEY, JSON.stringify(st.sess));
   applyShiftStateUI(ss);
+  if (isAttendanceDoneState(ss)) {
+    document.getElementById("doneHeading").textContent = "Attendance Done";
+  }
 }
 
 async function syncQueue() {
